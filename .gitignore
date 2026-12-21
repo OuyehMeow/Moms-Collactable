@@ -1,0 +1,51 @@
+# Method in the Cloud, Data at Local
+# Never commit local data, runtime state, secrets, or media assets.
+
+data/
+local_data/
+datasets/
+cache/
+state/
+output/
+exports/
+dist/
+dist-firebase/
+*.local.*
+
+# Firebase local state & project binding (keep .firebaserc.example)
+.firebase/
+.firebaserc
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
+
+# Binary / media assets (must live strictly in external DATA_ROOT)
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.tif
+*.tiff
+*.raw
+*.dng
+*.psd
+*.psb
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.sqlite
+*.sqlite3
+*.db

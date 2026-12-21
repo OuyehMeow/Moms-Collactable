@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "YOUR_FIREBASE_PROJECT_ID"
+  },
+  "targets": {
+    "YOUR_FIREBASE_PROJECT_ID": {
+      "hosting": {
+        "moms-collection": [
+          "YOUR_FIREBASE_SITE_ID"
+        ]
+      }
+    }
+  }
+}

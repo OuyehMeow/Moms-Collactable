@@ -1,0 +1,501 @@
+import { clamp, computeLayout, wrapDelta } from './layoutEngine.js';
+
+/**
+ * Generates a subtle 256x256 organic black velvet fiber tile once offscreen.
+ * Zero external image requests — fully self-contained and NAS/offline safe.
+ */
+function createVelvetNapDataUrl() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  const imgData = ctx.createImageData(size, size);
+  const data = imgData.data;
+
+  let seed = 133742;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let y = 0; y < size; y += 1) {
+    const wave = Math.sin((y / size) * Math.PI * 2) * 1.4;
+    for (let x = 0; x < size; x += 1) {
+      const idx = (y * size + x) * 4;
+      const micro = (rand() - 0.5) * 10;
+      const diagonal = Math.sin(((x + y) / size) * Math.PI * 4) * 1.2;
+      const v = clamp(Math.round(13 + micro + wave + diagonal), 4, 24);
+      data[idx] = v;
+      data[idx + 1] = Math.max(0, v - 1);
+      data[idx + 2] = v + 1;
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  ctx.lineWidth = 0.7;
+  for (let i = 0; i < 650; i += 1) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 1.5 + rand() * 3.5;
+    const ang = -0.35 + (rand() - 0.5) * 0.6;
+    const alpha = 0.025 + rand() * 0.035;
+    ctx.strokeStyle =
+      rand() > 0.45
+        ? `rgba(210, 200, 185, ${alpha})`
+        : `rgba(0, 0, 0, ${alpha * 2.4})`;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  return canvas.toDataURL('image/png');
+}
+
+export class InfiniteTable {
+  constructor({ layerEl, napEl, hintEl, edgeCues, onSelect }) {
+    this.layerEl = layerEl;
+    this.napEl = napEl;
+    this.hintEl = hintEl;
+    this.edgeCues = edgeCues;
+    this.onSelect = onSelect;
+
+    this.items = [];
+    this.layout = null;
+    this.slots = [];
+
+    this.viewportW = window.innerWidth;
+    this.viewportH = window.innerHeight;
+
+    this.camX = 0;
+    this.camY = 0;
+    this.velX = 0;
+    this.velY = 0;
+
+    this.pointerInside = false;
+    this.pointerX = this.viewportW / 2;
+    this.pointerY = this.viewportH / 2;
+    this.hoveredSlot = null;
+
+    this.keys = new Set();
+    this.touchActive = false;
+    this.touchLastX = 0;
+    this.touchLastY = 0;
+    this.touchMoved = false;
+
+    this.paused = false;
+    this.hintDismissed = false;
+    this.totalPanDist = 0;
+    this.lastFrameTime = 0;
+    this.rafId = null;
+
+    this._initVelvetTexture();
+    this._bindEvents();
+  }
+
+  _initVelvetTexture() {
+    if (!this.napEl) return;
+    const url = createVelvetNapDataUrl();
+    if (url) {
+      this.napEl.style.backgroundImage = `url("${url}")`;
+    }
+  }
+
+  _bindEvents() {
+    this._onPointerMove = (e) => {
+      if (e.pointerType === 'touch') {
+        if (!this.touchActive || this.paused) return;
+        const dx = e.clientX - this.touchLastX;
+        const dy = e.clientY - this.touchLastY;
+        this.touchLastX = e.clientX;
+        this.touchLastY = e.clientY;
+        if (Math.hypot(dx, dy) > 2) this.touchMoved = true;
+        if (this.layout?.canPanX) this.camX -= dx;
+        if (this.layout?.canPanY) this.camY -= dy;
+        this.velX = -dx * 24;
+        this.velY = -dy * 24;
+        this._recordPan(Math.hypot(dx, dy));
+        return;
+      }
+
+      this.pointerInside = true;
+      this.pointerX = e.clientX;
+      this.pointerY = e.clientY;
+    };
+
+    this._onPointerDown = (e) => {
+      if (e.pointerType === 'touch' && !this.paused) {
+        this.touchActive = true;
+        this.touchMoved = false;
+        this.touchLastX = e.clientX;
+        this.touchLastY = e.clientY;
+        this.velX = 0;
+        this.velY = 0;
+      }
+    };
+
+    this._onPointerUp = (e) => {
+      if (e.pointerType === 'touch') {
+        this.touchActive = false;
+      }
+    };
+
+    this._onPointerLeave = () => {
+      this.pointerInside = false;
+    };
+
+    this._onBlur = () => {
+      this.pointerInside = false;
+      this.keys.clear();
+    };
+
+    this._onWheel = (e) => {
+      if (this.paused || !this.layout) return;
+      e.preventDefault();
+      let dx = e.deltaX;
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) {
+        dx *= 28;
+        dy *= 28;
+      }
+      if (this.layout.canPanX) this.camX += dx * 0.9;
+      if (this.layout.canPanY) this.camY += dy * 0.9;
+      this._recordPan(Math.hypot(dx, dy) * 0.9);
+      this._renderPositions();
+    };
+
+    this._onKeyDown = (e) => {
+      if (this.paused) return;
+      if (
+        ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D'].includes(
+          e.key
+        )
+      ) {
+        this.keys.add(e.key.toLowerCase());
+      }
+    };
+
+    this._onKeyUp = (e) => {
+      this.keys.delete(e.key.toLowerCase());
+    };
+
+    this._onResize = () => {
+      this.resize();
+    };
+
+    document.addEventListener('pointermove', this._onPointerMove, { passive: true });
+    document.addEventListener('pointerdown', this._onPointerDown, { passive: true });
+    document.addEventListener('pointerup', this._onPointerUp, { passive: true });
+    document.documentElement.addEventListener('mouseleave', this._onPointerLeave);
+    window.addEventListener('blur', this._onBlur);
+    window.addEventListener('wheel', this._onWheel, { passive: false });
+    window.addEventListener('keydown', this._onKeyDown);
+    window.addEventListener('keyup', this._onKeyUp);
+    window.addEventListener('resize', this._onResize);
+  }
+
+  _recordPan(dist) {
+    if (this.hintDismissed || !this.hintEl) return;
+    this.totalPanDist += dist;
+    if (this.totalPanDist > 90) {
+      this.hintDismissed = true;
+      this.hintEl.classList.add('is-dismissed');
+    }
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (this.paused) {
+      this.velX = 0;
+      this.velY = 0;
+      this.keys.clear();
+      this._updateEdgeCues(0, 0);
+    }
+  }
+
+  setOriginHidden(itemId) {
+    for (const slot of this.slots) {
+      slot.el.classList.toggle('is-origin-hidden', Boolean(itemId && slot.item.id === itemId));
+    }
+  }
+
+  focusItem(itemId) {
+    const found = this.slots.find((s) => s.item.id === itemId);
+    if (!found || !this.layout) return null;
+    if (this.layout.canPanX) this.camX = found.x;
+    if (this.layout.canPanY) this.camY = found.y;
+    this._renderPositions();
+    const body = found.el.querySelector('.specimen-body');
+    return (body || found.el).getBoundingClientRect();
+  }
+
+  getItemRect(itemId) {
+    const found = this.slots.find((s) => s.item.id === itemId);
+    if (!found) return null;
+    const body = found.el.querySelector('.specimen-body');
+    return (body || found.el).getBoundingClientRect();
+  }
+
+  setItems(items) {
+    this.items = Array.isArray(items) ? items : [];
+    this.camX = 0;
+    this.camY = 0;
+    this.velX = 0;
+    this.velY = 0;
+    this._rebuild();
+  }
+
+  resize() {
+    this.viewportW = window.innerWidth;
+    this.viewportH = window.innerHeight;
+    this._rebuild();
+  }
+
+  _rebuild() {
+    this.layout = computeLayout(this.items, this.viewportW, this.viewportH);
+    this.layerEl.innerHTML = '';
+    this.slots = [];
+    this.hoveredSlot = null;
+
+    if (!this.layout.canPanX) this.camX = 0;
+    if (!this.layout.canPanY) this.camY = 0;
+
+    const frag = document.createDocumentFragment();
+    for (const entry of this.layout.positions) {
+      const { item, widthPx, heightPx, x, y } = entry;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'specimen-slot';
+      if (item.isNonPostal) {
+        btn.classList.add('specimen-slot--nonpostal');
+      }
+      btn.dataset.id = item.id;
+      btn.dataset.catalogNo = item.catalogNo;
+      btn.dataset.category = item.category;
+      btn.dataset.widthMm = String(entry.widthMm);
+      btn.dataset.heightMm = String(entry.heightMm);
+      btn.style.width = `${widthPx.toFixed(1)}px`;
+      btn.style.height = `${heightPx.toFixed(1)}px`;
+      btn.setAttribute('aria-label', `${item.title} (${item.year})`);
+
+      const body = document.createElement('div');
+      body.className = 'specimen-body';
+
+      const img = document.createElement('img');
+      img.className = 'specimen-img';
+      img.src = item.thumbUrl || item.imageUrl || '';
+      img.alt = item.title;
+      img.draggable = false;
+      const nearCenter =
+        Math.abs(x - this.camX) < this.viewportW * 0.9 &&
+        Math.abs(y - this.camY) < this.viewportH * 0.9;
+      img.loading = nearCenter ? 'eager' : 'lazy';
+      img.decoding = 'async';
+
+      const tag = document.createElement('span');
+      tag.className = 'specimen-hover-tag';
+      tag.textContent = item.isNonPostal ? `[非邮政] ${item.title}` : item.title;
+
+      body.appendChild(img);
+      body.appendChild(tag);
+      btn.appendChild(body);
+
+      const slotObj = { item, el: btn, x, y, widthPx, heightPx };
+
+      btn.addEventListener('pointerenter', () => {
+        this.hoveredSlot = slotObj;
+      });
+      btn.addEventListener('pointerleave', () => {
+        if (this.hoveredSlot === slotObj) this.hoveredSlot = null;
+      });
+      btn.addEventListener('click', (e) => {
+        if (this.touchMoved) {
+          this.touchMoved = false;
+          return;
+        }
+        e.stopPropagation();
+        if (typeof this.onSelect === 'function') {
+          this.onSelect(item, body.getBoundingClientRect());
+        }
+      });
+
+      frag.appendChild(btn);
+      this.slots.push(slotObj);
+    }
+
+    this.layerEl.appendChild(frag);
+    this._renderPositions();
+  }
+
+  _computeEdgeTargetVelocity() {
+    if (!this.layout || this.paused) return { tx: 0, ty: 0, nx: 0, ny: 0 };
+
+    let nx = 0;
+    let ny = 0;
+
+    if (this.keys.has('arrowleft') || this.keys.has('a')) nx -= 0.78;
+    if (this.keys.has('arrowright') || this.keys.has('d')) nx += 0.78;
+    if (this.keys.has('arrowup') || this.keys.has('w')) ny -= 0.78;
+    if (this.keys.has('arrowdown') || this.keys.has('s')) ny += 0.78;
+
+    if (this.pointerInside && nx === 0 && ny === 0) {
+      const zoneX = clamp(this.viewportW * 0.14, 72, 136);
+      const zoneY = clamp(this.viewportH * 0.14, 72, 136);
+
+      if (this.layout.canPanX) {
+        if (this.pointerX < zoneX) {
+          const t = clamp(1 - this.pointerX / zoneX, 0, 1);
+          nx = -(t * t);
+        } else if (this.pointerX > this.viewportW - zoneX) {
+          const t = clamp(1 - (this.viewportW - this.pointerX) / zoneX, 0, 1);
+          nx = t * t;
+        }
+      }
+
+      if (this.layout.canPanY) {
+        if (this.pointerY < zoneY) {
+          const t = clamp(1 - this.pointerY / zoneY, 0, 1);
+          ny = -(t * t);
+        } else if (this.pointerY > this.viewportH - zoneY) {
+          const t = clamp(1 - (this.viewportH - this.pointerY) / zoneY, 0, 1);
+          ny = t * t;
+        }
+      }
+
+      if (this.hoveredSlot) {
+        nx *= 0.6;
+        ny *= 0.6;
+      }
+    }
+
+    if (!this.layout.canPanX) nx = 0;
+    if (!this.layout.canPanY) ny = 0;
+
+    const maxSpeed = 720;
+    return { tx: nx * maxSpeed, ty: ny * maxSpeed, nx, ny };
+  }
+
+  _updateEdgeCues(nx, ny) {
+    if (!this.edgeCues) return;
+    if (this.edgeCues.left) {
+      this.edgeCues.left.style.opacity = nx < -0.04 ? String(clamp(-nx * 1.15, 0, 0.95)) : '0';
+    }
+    if (this.edgeCues.right) {
+      this.edgeCues.right.style.opacity = nx > 0.04 ? String(clamp(nx * 1.15, 0, 0.95)) : '0';
+    }
+    if (this.edgeCues.top) {
+      this.edgeCues.top.style.opacity = ny < -0.04 ? String(clamp(-ny * 1.15, 0, 0.95)) : '0';
+    }
+    if (this.edgeCues.bottom) {
+      this.edgeCues.bottom.style.opacity = ny > 0.04 ? String(clamp(ny * 1.15, 0, 0.95)) : '0';
+    }
+  }
+
+  _renderPositions() {
+    if (!this.layout) return;
+    const cx = this.viewportW / 2;
+    const cy = this.viewportH / 2;
+    const { periodX, periodY, canPanX, canPanY, mode } = this.layout;
+    const cullBuffer = 180;
+
+    if (canPanX && periodX > 0) {
+      this.camX = wrapDelta(this.camX, 0, periodX);
+    }
+    if (canPanY && periodY > 0) {
+      this.camY = wrapDelta(this.camY, 0, periodY);
+    }
+
+    if (this.napEl) {
+      const napX = -this.camX * 0.45;
+      const napY = -this.camY * 0.45;
+      this.napEl.style.backgroundPosition = `${napX.toFixed(1)}px ${napY.toFixed(1)}px`;
+    }
+
+    let visibleCount = 0;
+    for (const slot of this.slots) {
+      const dx = canPanX ? wrapDelta(slot.x, this.camX, periodX) : slot.x - this.camX;
+      const dy = canPanY ? wrapDelta(slot.y, this.camY, periodY) : slot.y - this.camY;
+      const left = cx + dx - slot.widthPx / 2;
+      const top = cy + dy - slot.heightPx / 2;
+
+      const inView =
+        left + slot.widthPx >= -cullBuffer &&
+        left <= this.viewportW + cullBuffer &&
+        top + slot.heightPx >= -cullBuffer &&
+        top <= this.viewportH + cullBuffer;
+
+      if (inView) {
+        slot.el.style.visibility = 'visible';
+        slot.el.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+        visibleCount += 1;
+      } else {
+        slot.el.style.visibility = 'hidden';
+      }
+    }
+
+    this.layerEl.dataset.camX = this.camX.toFixed(1);
+    this.layerEl.dataset.camY = this.camY.toFixed(1);
+    this.layerEl.dataset.canPanX = String(canPanX);
+    this.layerEl.dataset.canPanY = String(canPanY);
+    this.layerEl.dataset.layoutMode = mode;
+    this.layerEl.dataset.visibleCount = String(visibleCount);
+  }
+
+  start() {
+    if (this.rafId !== null) return;
+    this.lastFrameTime = performance.now();
+
+    const tick = (now) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
+      this.lastFrameTime = now;
+
+      if (!this.paused && this.layout) {
+        const { tx, ty, nx, ny } = this._computeEdgeTargetVelocity();
+        const blend = 1 - Math.exp(-8.5 * dt);
+
+        if (!this.touchActive) {
+          this.velX += (tx - this.velX) * blend;
+          this.velY += (ty - this.velY) * blend;
+        }
+
+        if (Math.abs(this.velX) > 0.35 || Math.abs(this.velY) > 0.35) {
+          const stepX = this.velX * dt;
+          const stepY = this.velY * dt;
+          if (this.layout.canPanX) this.camX += stepX;
+          if (this.layout.canPanY) this.camY += stepY;
+          this._recordPan(Math.hypot(stepX, stepY));
+          this._renderPositions();
+        } else {
+          this.velX = 0;
+          this.velY = 0;
+        }
+
+        this._updateEdgeCues(nx, ny);
+      }
+
+      this.rafId = requestAnimationFrame(tick);
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  destroy() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    document.removeEventListener('pointermove', this._onPointerMove);
+    document.removeEventListener('pointerdown', this._onPointerDown);
+    document.removeEventListener('pointerup', this._onPointerUp);
+    document.documentElement.removeEventListener('mouseleave', this._onPointerLeave);
+    window.removeEventListener('blur', this._onBlur);
+    window.removeEventListener('wheel', this._onWheel);
+    window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('keyup', this._onKeyUp);
+    window.removeEventListener('resize', this._onResize);
+  }
+}

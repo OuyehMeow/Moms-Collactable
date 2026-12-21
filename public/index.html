@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>母亲的珍藏 — 邮票与钱币陈列案</title>
+    <meta
+      name="description"
+      content="仿博物馆黑色天鹅绒陈列桌的个人邮票与钱币数字展厅，按真实毫米比例整齐排布，支持边缘平移无限环绕浏览与前景三维光影鉴赏。"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0b0f'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23c8ad7e' stroke-width='2'/%3E%3Crect x='12.5' y='12.5' width='7' height='7' fill='none' stroke='%23c8ad7e' stroke-width='1.5'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/velvet-table.css" />
+    <link rel="stylesheet" href="/styles/inspect-modal.css" />
+  </head>
+  <body>
+    <div id="table-viewport" class="table-viewport">
+      <!-- Fixed black velvet tabletop layers (top-down orthographic) -->
+      <div id="velvet-backdrop" class="velvet-backdrop" aria-hidden="true"></div>
+      <div id="velvet-nap" class="velvet-nap" aria-hidden="true"></div>
+      <div id="velvet-spotlight" class="velvet-spotlight" aria-hidden="true"></div>
+
+      <!-- Subtle edge-pan directional ambient velvet cues -->
+      <div id="edge-cue-left" class="edge-cue edge-cue--left" aria-hidden="true"></div>
+      <div id="edge-cue-right" class="edge-cue edge-cue--right" aria-hidden="true"></div>
+      <div id="edge-cue-top" class="edge-cue edge-cue--top" aria-hidden="true"></div>
+      <div id="edge-cue-bottom" class="edge-cue edge-cue--bottom" aria-hidden="true"></div>
+
+      <!-- Whisper-quiet gallery chrome -->
+      <header id="gallery-header" class="gallery-header">
+        <div class="gallery-brand">
+          <h1 id="collection-title" class="gallery-title">母亲的珍藏</h1>
+          <p id="collection-subtitle" class="gallery-subtitle">邮票与钱币陈列案</p>
+        </div>
+
+        <nav id="category-filter" class="category-filter" aria-label="藏品分类筛选">
+          <button
+            id="filter-all"
+            class="filter-btn is-active"
+            type="button"
+            data-category="all"
+            aria-pressed="true"
+          >
+            全部
+          </button>
+          <button
+            id="filter-stamp"
+            class="filter-btn"
+            type="button"
+            data-category="stamp"
+            aria-pressed="false"
+          >
+            邮票
+          </button>
+          <button
+            id="filter-coin"
+            class="filter-btn"
+            type="button"
+            data-category="coin"
+            aria-pressed="false"
+          >
+            钱币
+          </button>
+          <span id="collection-count" class="collection-count" aria-live="polite"></span>
+        </nav>
+      </header>
+
+      <!-- Main infinite top-down specimen plane -->
+      <main id="velvet-stage" class="velvet-stage" aria-label="黑色天鹅绒藏品陈列桌面">
+        <div id="specimen-layer" class="specimen-layer"></div>
+        <div id="empty-state" class="empty-state" hidden>
+          <p class="empty-state-title">陈列案暂无展品</p>
+          <p class="empty-state-desc">
+            请在外部 <code>DATA_ROOT/media/</code> 放入邮票或钱币图片，或运行
+            <code>npm run seed:demo</code> 生成测试馆藏。
+          </p>
+        </div>
+      </main>
+
+      <!-- Subtle transient first-visit guidance -->
+      <div id="table-hint" class="table-hint" role="status" aria-live="polite">
+        移至屏幕边缘浏览无限案面 · 点击展品放大鉴赏
+      </div>
+    </div>
+
+    <!-- Foreground Inspection Modal + Museum Wall Placard -->
+    <div
+      id="inspect-modal"
+      class="inspect-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="placard-title"
+      hidden
+    >
+      <div id="inspect-scrim" class="inspect-scrim"></div>
+
+      <button
+        id="inspect-close-btn"
+        class="inspect-close-btn"
+        type="button"
+        aria-label="返回陈列桌 (Esc)"
+        title="返回陈列桌 (Esc)"
+      >
+        <span aria-hidden="true">&times;</span>
+      </button>
+
+      <div class="inspect-layout">
+        <!-- Left/Center: Interactive simulated-3D showcase stage -->
+        <section class="inspect-stage-wrap" aria-label="展品放大观赏台">
+          <div id="inspect-3d-stage" class="inspect-3d-stage">
+            <div id="inspect-shadow" class="inspect-shadow" aria-hidden="true"></div>
+            <div
+              id="inspect-3d-object"
+              class="inspect-3d-object"
+              tabindex="0"
+              role="img"
+              aria-label="按住鼠标左键微微转动观赏"
+              data-rot-x="0"
+              data-rot-y="0"
+            >
+              <div id="inspect-rim-stack" class="inspect-rim-stack" aria-hidden="true"></div>
+              <div id="inspect-back-face" class="inspect-back-face" aria-hidden="true"></div>
+              <img
+                id="inspect-front-img"
+                class="inspect-front-img"
+                alt=""
+                draggable="false"
+              />
+              <div id="inspect-specular" class="inspect-specular" aria-hidden="true"></div>
+            </div>
+          </div>
+          <p id="inspect-caption" class="inspect-caption">
+            按住左键微微转动观赏 · 可拖拽改变受光角度
+          </p>
+        </section>
+
+        <!-- Right: Museum Exhibition Placard -->
+        <aside id="museum-placard" class="museum-placard" aria-label="博物馆展品信息板">
+          <div class="placard-top-row">
+            <span id="placard-catalog" class="placard-catalog">MC-001</span>
+            <span id="placard-category" class="placard-category">机制银币</span>
+          </div>
+
+          <p id="placard-nonpostal" class="placard-nonpostal" hidden>非邮政公益贴花 · 无邮政面值</p>
+
+          <h2 id="placard-title" class="placard-title">展品标题</h2>
+          <p id="placard-subtitle" class="placard-subtitle"></p>
+
+          <hr class="placard-rule" />
+
+          <dl class="placard-meta">
+            <div class="placard-meta-item">
+              <dt>日期 / 年代</dt>
+              <dd id="placard-year">—</dd>
+            </div>
+            <div class="placard-meta-item">
+              <dt>发行国家 / 机构</dt>
+              <dd id="placard-origin">—</dd>
+            </div>
+            <div class="placard-meta-item">
+              <dt>面值 / 目录号</dt>
+              <dd id="placard-denomination">—</dd>
+            </div>
+            <div class="placard-meta-item">
+              <dt>形态类别</dt>
+              <dd id="placard-material">—</dd>
+            </div>
+            <div class="placard-meta-item">
+              <dt>实物尺寸</dt>
+              <dd id="placard-dimensions">—</dd>
+            </div>
+            <div class="placard-meta-item">
+              <dt>品相状态</dt>
+              <dd id="placard-condition">—</dd>
+            </div>
+          </dl>
+
+          <hr class="placard-rule placard-rule--thin" />
+
+          <p id="placard-description" class="placard-description"></p>
+
+          <div id="placard-details" class="placard-details" hidden></div>
+
+          <p id="placard-confidence" class="placard-confidence" hidden></p>
+
+          <footer class="placard-footer">
+            <p id="placard-provenance" class="placard-provenance"></p>
+            <div class="placard-nav">
+              <button
+                id="inspect-prev-btn"
+                class="placard-nav-btn"
+                type="button"
+                aria-label="上一件展品"
+              >
+                &larr; 上一件
+              </button>
+              <button
+                id="inspect-next-btn"
+                class="placard-nav-btn"
+                type="button"
+                aria-label="下一件展品"
+              >
+                下一件 &rarr;
+              </button>
+            </div>
+          </footer>
+        </aside>
+      </div>
+    </div>
+
+    <script type="module" src="/js/main.js"></script>
+  </body>
+</html>

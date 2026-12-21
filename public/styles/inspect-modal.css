@@ -1,0 +1,507 @@
+/* Foreground Specimen Inspection Modal & Museum Wall Placard */
+.inspect-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 48px;
+  opacity: 0;
+  transition: opacity 340ms var(--ease-museum);
+}
+
+.inspect-modal.is-open {
+  opacity: 1;
+}
+
+.inspect-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 5, 7, 0.56);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  cursor: zoom-out;
+}
+
+/* Close button */
+.inspect-close-btn {
+  position: fixed;
+  top: 26px;
+  right: 30px;
+  z-index: calc(var(--z-modal) + 10);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(214, 194, 158, 0.24);
+  background: rgba(12, 12, 16, 0.65);
+  color: var(--ivory-soft);
+  font-size: 24px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 220ms ease, color 220ms ease, transform 240ms var(--ease-museum), background 220ms ease;
+}
+
+.inspect-close-btn:hover {
+  border-color: var(--brass);
+  color: var(--ivory);
+  background: rgba(24, 22, 20, 0.85);
+  transform: scale(1.06);
+}
+
+/* Split showcase layout */
+.inspect-layout {
+  position: relative;
+  z-index: calc(var(--z-modal) + 2);
+  width: 100%;
+  max-width: 1180px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 410px);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+  pointer-events: none;
+}
+
+/* Interactive simulated-3D stage */
+.inspect-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.inspect-3d-stage {
+  position: relative;
+  width: min(49vw, 560px);
+  height: min(56vh, 480px);
+  min-width: 280px;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1200px;
+  pointer-events: none;
+}
+
+.inspect-shadow {
+  position: absolute;
+  width: 68%;
+  height: 16%;
+  bottom: 2%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0) 74%);
+  filter: blur(14px);
+  pointer-events: none;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: opacity 260ms ease;
+}
+
+.inspect-3d-object {
+  position: relative;
+  transform-style: preserve-3d;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+  outline: none;
+}
+
+.inspect-3d-object.is-rotating {
+  cursor: grabbing;
+}
+
+.inspect-3d-object:focus-visible {
+  filter: drop-shadow(0 0 12px rgba(200, 173, 126, 0.35));
+}
+
+.inspect-rim-stack {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.rim-slice {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  backface-visibility: visible;
+}
+
+/* Coin extruded metallic rims */
+.rim-slice--coin {
+  border-radius: 50%;
+}
+
+.rim-slice--tone-silver {
+  background: linear-gradient(135deg, #c7c3ba 0%, #5b5852 46%, #8e8a81 74%, #45423d 100%);
+}
+.rim-slice--tone-gold {
+  background: linear-gradient(135deg, #e5c46a 0%, #7d5918 48%, #c49b3a 76%, #593e0e 100%);
+}
+.rim-slice--tone-bronze {
+  background: linear-gradient(135deg, #a88352 0%, #44311c 48%, #7d5e37 76%, #312313 100%);
+}
+.rim-slice--tone-copper {
+  background: linear-gradient(135deg, #c4805a 0%, #522b18 48%, #945636 76%, #3b1e10 100%);
+}
+.rim-slice--tone-nickel {
+  background: linear-gradient(135deg, #c4c8ce 0%, #555a61 48%, #8f949c 76%, #41444a 100%);
+}
+.rim-slice--tone-aluminum {
+  background: linear-gradient(135deg, #d7dce0 0%, #6f747b 48%, #a6acb3 76%, #51565c 100%);
+}
+.rim-slice--tone-brass {
+  background: linear-gradient(135deg, #d5b665 0%, #66501a 48%, #ab8d3d 76%, #4a3912 100%);
+}
+
+/* Stamp paper thickness rim (masked dynamically to exact stamp PNG/SVG silhouette) */
+.rim-slice--paper {
+  background-color: #d9cfb9;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  filter: brightness(0.72);
+}
+
+.inspect-back-face {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  backface-visibility: hidden;
+  transform: translateZ(-9px) rotateY(180deg);
+}
+
+.inspect-back-face--coin {
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #55524c 0%, #24221f 70%, #141312 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.inspect-front-img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: translateZ(1px);
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+  filter: drop-shadow(0 28px 40px rgba(0, 0, 0, 0.72));
+}
+
+/* Masked dynamic specular sheen that glides across relief during rotation */
+.inspect-specular {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateZ(2px);
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mix-blend-mode: soft-light;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.inspect-caption {
+  margin: 22px 0 0;
+  font-size: 11.5px;
+  letter-spacing: 0.16em;
+  color: rgba(200, 173, 126, 0.72);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Museum Exhibition Wall Placard */
+.museum-placard {
+  pointer-events: auto;
+  background: var(--placard-bg);
+  border: 1px solid var(--placard-border);
+  padding: 28px 30px 24px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(200, 173, 126, 0.28) rgba(12, 12, 15, 0.4);
+  box-shadow:
+    0 30px 70px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 245, 224, 0.06);
+  transform: translate3d(24px, 0, 0);
+  opacity: 0;
+  transition: transform 420ms var(--ease-museum) 60ms, opacity 360ms ease 60ms;
+}
+
+.museum-placard::-webkit-scrollbar {
+  width: 6px;
+}
+
+.museum-placard::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.museum-placard::-webkit-scrollbar-thumb {
+  background: rgba(200, 173, 126, 0.26);
+  border-radius: 3px;
+}
+
+.inspect-modal.is-open .museum-placard {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.placard-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.placard-catalog {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--brass);
+}
+
+.placard-category {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--stone);
+}
+
+.placard-nonpostal {
+  display: inline-block;
+  margin: 0 0 10px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--brass-soft);
+  border: 1px solid rgba(200, 173, 126, 0.34);
+  background: rgba(200, 173, 126, 0.08);
+}
+
+.placard-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(19px, 1.75vw, 24px);
+  font-weight: 500;
+  line-height: 1.38;
+  letter-spacing: 0.03em;
+  color: var(--ivory);
+}
+
+.placard-subtitle {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  color: var(--stone);
+  line-height: 1.5;
+}
+
+.placard-rule {
+  margin: 18px 0 16px;
+  border: none;
+  border-top: 1px solid var(--rule-brass);
+}
+
+.placard-rule--thin {
+  margin: 16px 0 14px;
+  border-top-color: var(--rule-subtle);
+}
+
+.placard-meta {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.placard-meta-item {
+  min-width: 0;
+}
+
+.placard-meta-item dt {
+  margin: 0 0 3px;
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  color: var(--stone-muted);
+}
+
+.placard-meta-item dd {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--ivory-soft);
+  word-break: break-word;
+}
+
+.placard-description {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  line-height: 1.82;
+  letter-spacing: 0.02em;
+  color: rgba(242, 237, 228, 0.90);
+}
+
+.placard-details {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.placard-section-label {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  color: rgba(200, 173, 126, 0.78);
+}
+
+.placard-detail-text {
+  margin: 0;
+  font-size: 12.2px;
+  line-height: 1.65;
+  color: var(--ivory-soft);
+  word-break: break-word;
+}
+
+.placard-detail-muted {
+  color: var(--stone);
+  margin-top: 4px;
+}
+
+.placard-stamp-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ivory-soft);
+}
+
+.placard-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.placard-chip {
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--ivory-soft);
+  border: 1px solid rgba(214, 194, 158, 0.24);
+  background: rgba(20, 19, 22, 0.7);
+  transition: border-color 180ms ease, color 180ms ease, background 180ms ease;
+}
+
+.placard-chip:hover {
+  border-color: var(--brass);
+  color: var(--ivory);
+  background: rgba(34, 31, 26, 0.85);
+}
+
+.placard-chip.is-active {
+  border-color: var(--brass);
+  color: var(--brass-soft);
+  background: rgba(200, 173, 126, 0.14);
+}
+
+.placard-chip--link {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.placard-confidence {
+  margin: 14px 0 0;
+  padding: 8px 10px;
+  font-size: 11.2px;
+  line-height: 1.55;
+  color: var(--stone);
+  border-left: 2px solid rgba(200, 173, 126, 0.28);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.placard-footer {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.placard-provenance {
+  margin: 0;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: rgba(200, 173, 126, 0.78);
+}
+
+.placard-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.placard-nav-btn {
+  padding: 6px 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: var(--stone);
+  border-bottom: 1px solid transparent;
+  transition: color 200ms ease, border-color 200ms ease;
+}
+
+.placard-nav-btn:hover {
+  color: var(--brass-soft);
+  border-bottom-color: rgba(200, 173, 126, 0.5);
+}
+
+/* Narrow viewports stack cleanly */
+@media (max-width: 900px) {
+  .inspect-modal {
+    padding: 24px 18px;
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+
+  .inspect-layout {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    margin-top: 32px;
+    padding-bottom: 24px;
+  }
+
+  .inspect-3d-stage {
+    width: min(76vw, 320px);
+    height: min(44vh, 300px);
+    min-width: 220px;
+    min-height: 220px;
+  }
+
+  .museum-placard {
+    padding: 24px 22px 20px;
+  }
+}

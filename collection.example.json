@@ -1,0 +1,54 @@
+{
+  "title": "母亲的珍藏",
+  "subtitle": "邮票与钱币陈列案",
+  "description": "私人典藏邮票与钱币数字化展陈目录模板。将本文件复制为 <DATA_ROOT>/collection.json 并放入对应图片至 <DATA_ROOT>/media/。",
+  "items": [
+    {
+      "id": "example-coin-001",
+      "catalogNo": "MC-001",
+      "category": "coin",
+      "subcategory": "银币",
+      "title": "民国三年袁世凯像壹圆银币",
+      "subtitle": "俗称“袁大头” · 三年造",
+      "year": "1914",
+      "origin": "中华民国 / 天津造币总厂",
+      "denomination": "壹圆",
+      "material": "银 89%、铜 11%（含银约 23.9 克）",
+      "dimensionsMm": {
+        "diameter": 39,
+        "thickness": 2.4
+      },
+      "shape": "circle",
+      "tone": "silver",
+      "condition": "美品（XF）· 自然包浆",
+      "description": "正面镌袁世凯左侧面戎装像，上铭“中华民国三年”；背面嘉禾环绕“壹圆”二字。",
+      "provenance": "家族旧藏 · 编号示例",
+      "image": "example_yuan_shikai.png",
+      "backImage": null
+    },
+    {
+      "id": "example-stamp-001",
+      "catalogNo": "MC-002",
+      "category": "stamp",
+      "subcategory": "生肖邮票",
+      "title": "庚申年（猴）特种邮票",
+      "subtitle": "T.46 · 中国首枚生肖邮票",
+      "year": "1980",
+      "origin": "中华人民共和国",
+      "denomination": "8 分",
+      "material": "影雕套印 · 白色邮票纸",
+      "dimensionsMm": {
+        "width": 26,
+        "height": 31,
+        "thickness": 0.14
+      },
+      "shape": "rect",
+      "tone": "paper",
+      "condition": "上品新票（MNH）",
+      "description": "以黄永玉先生原画创作，红底金猴形象生动，雕刻线条细腻富有立体感。",
+      "provenance": "家族旧藏 · 编号示例",
+      "image": "example_monkey_stamp.png",
+      "backImage": null
+    }
+  ]
+}
