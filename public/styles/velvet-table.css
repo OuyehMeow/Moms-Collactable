@@ -31,13 +31,13 @@
 /* Organic velvet nap texture tile (populated via canvas in infiniteTable.js) */
 .velvet-nap {
   position: fixed;
-  inset: -64px;
+  inset: -280px;
   z-index: var(--z-velvet);
   background-repeat: repeat;
   background-size: 256px 256px;
   opacity: 0.62;
   pointer-events: none;
-  will-change: background-position;
+  will-change: transform;
 }
 
 /* Overhead gallery museum spotlight — fixed relative to viewport */
@@ -210,6 +210,12 @@
 .specimen-layer {
   position: absolute;
   inset: 0;
+  cursor: grab;
+}
+
+.specimen-layer.is-dragging,
+.specimen-layer.is-dragging .specimen-slot {
+  cursor: grabbing;
 }
 
 /* Outer positioned container (never holds hover transform so pan stays crisp) */
@@ -218,7 +224,6 @@
   top: 0;
   left: 0;
   cursor: pointer;
-  will-change: transform;
   transform: translate3d(-9999px, -9999px, 0);
   background: transparent;
   border: none;
@@ -226,10 +231,15 @@
   z-index: 1;
 }
 
-.specimen-slot:hover,
 .specimen-slot:focus-visible {
   z-index: 20;
   outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .specimen-layer:not(.is-dragging) .specimen-slot:hover {
+    z-index: 20;
+  }
 }
 
 /* Inner visual body handles smooth elevation and shadow separation */
@@ -242,26 +252,25 @@
   justify-content: center;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    transform 320ms var(--ease-museum),
-    filter 320ms var(--ease-museum);
-  /* Tight resting contact shadow on black velvet */
-  filter:
-    drop-shadow(0 4px 7px rgba(0, 0, 0, 0.88))
-    drop-shadow(0 1px 2px rgba(0, 0, 0, 0.96));
-  will-change: transform, filter;
+    transform 300ms var(--ease-museum),
+    filter 280ms var(--ease-museum);
+  /* Lightweight single-pass resting contact shadow on black velvet */
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.84));
 }
 
-.specimen-slot:hover .specimen-body,
+@media (hover: hover) and (pointer: fine) {
+  .specimen-layer:not(.is-dragging) .specimen-slot:hover .specimen-body {
+    transform: translate3d(0, -12px, 0) scale(1.07);
+    /* Detached soft floating shadow + subtle gallery spotlight lift */
+    filter:
+      drop-shadow(0 24px 26px rgba(0, 0, 0, 0.80))
+      drop-shadow(0 8px 12px rgba(0, 0, 0, 0.68))
+      brightness(1.06);
+  }
+}
+
 .specimen-slot:focus-visible .specimen-body {
   transform: translate3d(0, -12px, 0) scale(1.07);
-  /* Detached soft floating shadow + subtle gallery spotlight lift */
-  filter:
-    drop-shadow(0 24px 26px rgba(0, 0, 0, 0.80))
-    drop-shadow(0 8px 12px rgba(0, 0, 0, 0.68))
-    brightness(1.06);
-}
-
-.specimen-slot:focus-visible .specimen-body {
   filter:
     drop-shadow(0 24px 26px rgba(0, 0, 0, 0.80))
     drop-shadow(0 0 10px rgba(200, 173, 126, 0.35))
@@ -291,10 +300,16 @@
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 240ms ease, transform 280ms var(--ease-museum);
+  transition: opacity 220ms ease, transform 260ms var(--ease-museum);
 }
 
-.specimen-slot:hover .specimen-hover-tag,
+@media (hover: hover) and (pointer: fine) {
+  .specimen-layer:not(.is-dragging) .specimen-slot:hover .specimen-hover-tag {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 .specimen-slot:focus-visible .specimen-hover-tag {
   opacity: 1;
   transform: translate(-50%, 0);
@@ -362,6 +377,15 @@
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--brass-soft);
+}
+
+@media (max-width: 768px) {
+  .gallery-brand,
+  .category-filter {
+    background: rgba(7, 7, 10, 0.86);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 @media (max-width: 680px) {

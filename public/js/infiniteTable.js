@@ -1,11 +1,13 @@
 import { clamp, computeLayout, wrapDelta } from './layoutEngine.js';
 
+const VELVET_TILE_SIZE = 256;
+
 /**
  * Generates a subtle 256x256 organic black velvet fiber tile once offscreen.
  * Zero external image requests — fully self-contained and NAS/offline safe.
  */
 function createVelvetNapDataUrl() {
-  const size = 256;
+  const size = VELVET_TILE_SIZE;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -70,6 +72,8 @@ export class InfiniteTable {
 
     this.viewportW = window.innerWidth;
     this.viewportH = window.innerHeight;
+    this.lastBuildW = this.viewportW;
+    this.lastBuildH = this.viewportH;
 
     this.camX = 0;
     this.camY = 0;
@@ -82,10 +86,23 @@ export class InfiniteTable {
     this.hoveredSlot = null;
 
     this.keys = new Set();
-    this.touchActive = false;
-    this.touchLastX = 0;
-    this.touchLastY = 0;
-    this.touchMoved = false;
+
+    // Unified single-pointer drag state (touch, mouse, pen) with coalesced rAF rendering
+    this.drag = {
+      active: false,
+      pointerId: null,
+      pointerType: '',
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      moved: false,
+      pendingDx: 0,
+      pendingDy: 0,
+      samples: [],
+    };
+    this.suppressNextClick = false;
+    this._suppressTimer = null;
 
     this.paused = false;
     this.hintDismissed = false;
@@ -105,43 +122,121 @@ export class InfiniteTable {
     }
   }
 
+  _endDrag(e, isCancel = false) {
+    if (!this.drag.active) return;
+    if (e && e.pointerId != null && e.pointerId !== this.drag.pointerId) return;
+
+    const wasMoved = this.drag.moved;
+    const samples = this.drag.samples;
+
+    // Reset active drag lock immediately
+    this.drag.active = false;
+    this.drag.pointerId = null;
+    this.drag.pointerType = '';
+    this.drag.moved = false;
+    this.drag.samples = [];
+    this.layerEl.classList.remove('is-dragging');
+
+    if (wasMoved) {
+      this.suppressNextClick = true;
+      if (this._suppressTimer) clearTimeout(this._suppressTimer);
+      this._suppressTimer = setTimeout(() => {
+        this.suppressNextClick = false;
+        this._suppressTimer = null;
+      }, 90);
+
+      // Time-normalized release velocity from the last ~90ms window (zero if held still > 70ms)
+      if (!isCancel && samples.length >= 2) {
+        const now = performance.now();
+        const newest = samples[samples.length - 1];
+        const oldest = samples[0];
+        const dtSec = (newest.t - oldest.t) / 1000;
+        if (now - newest.t <= 70 && dtSec >= 0.008) {
+          this.velX = this.layout?.canPanX
+            ? clamp(-(newest.x - oldest.x) / dtSec, -2600, 2600)
+            : 0;
+          this.velY = this.layout?.canPanY
+            ? clamp(-(newest.y - oldest.y) / dtSec, -2600, 2600)
+            : 0;
+        } else {
+          this.velX = 0;
+          this.velY = 0;
+        }
+      } else {
+        this.velX = 0;
+        this.velY = 0;
+      }
+    } else {
+      this.velX = 0;
+      this.velY = 0;
+    }
+  }
+
   _bindEvents() {
-    this._onPointerMove = (e) => {
-      if (e.pointerType === 'touch') {
-        if (!this.touchActive || this.paused) return;
-        const dx = e.clientX - this.touchLastX;
-        const dy = e.clientY - this.touchLastY;
-        this.touchLastX = e.clientX;
-        this.touchLastY = e.clientY;
-        if (Math.hypot(dx, dy) > 2) this.touchMoved = true;
-        if (this.layout?.canPanX) this.camX -= dx;
-        if (this.layout?.canPanY) this.camY -= dy;
-        this.velX = -dx * 24;
-        this.velY = -dy * 24;
-        this._recordPan(Math.hypot(dx, dy));
+    this._onPointerDown = (e) => {
+      if (this.paused || this.drag.active) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('#gallery-header')) {
         return;
       }
 
-      this.pointerInside = true;
-      this.pointerX = e.clientX;
-      this.pointerY = e.clientY;
+      const now = performance.now();
+      this.drag.active = true;
+      this.drag.pointerId = e.pointerId;
+      this.drag.pointerType = e.pointerType || 'mouse';
+      this.drag.startX = e.clientX;
+      this.drag.startY = e.clientY;
+      this.drag.lastX = e.clientX;
+      this.drag.lastY = e.clientY;
+      this.drag.moved = false;
+      this.drag.pendingDx = 0;
+      this.drag.pendingDy = 0;
+      this.drag.samples = [{ t: now, x: e.clientX, y: e.clientY }];
+
+      // Cleanly catch coasting table on touch/press
+      this.velX = 0;
+      this.velY = 0;
     };
 
-    this._onPointerDown = (e) => {
-      if (e.pointerType === 'touch' && !this.paused) {
-        this.touchActive = true;
-        this.touchMoved = false;
-        this.touchLastX = e.clientX;
-        this.touchLastY = e.clientY;
-        this.velX = 0;
-        this.velY = 0;
+    this._onPointerMove = (e) => {
+      if (this.drag.active && e.pointerId === this.drag.pointerId) {
+        const now = performance.now();
+        const dx = e.clientX - this.drag.lastX;
+        const dy = e.clientY - this.drag.lastY;
+        this.drag.lastX = e.clientX;
+        this.drag.lastY = e.clientY;
+
+        this.drag.pendingDx += dx;
+        this.drag.pendingDy += dy;
+
+        this.drag.samples.push({ t: now, x: e.clientX, y: e.clientY });
+        while (this.drag.samples.length > 2 && now - this.drag.samples[0].t > 90) {
+          this.drag.samples.shift();
+        }
+
+        if (
+          !this.drag.moved &&
+          Math.hypot(e.clientX - this.drag.startX, e.clientY - this.drag.startY) > 6
+        ) {
+          this.drag.moved = true;
+          this.layerEl.classList.add('is-dragging');
+        }
+        return;
+      }
+
+      if (e.pointerType === 'mouse') {
+        this.pointerInside = true;
+        this.pointerX = e.clientX;
+        this.pointerY = e.clientY;
       }
     };
 
     this._onPointerUp = (e) => {
-      if (e.pointerType === 'touch') {
-        this.touchActive = false;
-      }
+      this._endDrag(e, false);
+    };
+
+    this._onPointerCancel = (e) => {
+      this._endDrag(e, true);
     };
 
     this._onPointerLeave = () => {
@@ -151,6 +246,7 @@ export class InfiniteTable {
     this._onBlur = () => {
       this.pointerInside = false;
       this.keys.clear();
+      this._endDrag(null, true);
     };
 
     this._onWheel = (e) => {
@@ -162,9 +258,9 @@ export class InfiniteTable {
         dx *= 28;
         dy *= 28;
       }
-      if (this.layout.canPanX) this.camX += dx * 0.9;
-      if (this.layout.canPanY) this.camY += dy * 0.9;
-      this._recordPan(Math.hypot(dx, dy) * 0.9);
+      if (this.layout.canPanX) this.camX += dx * 1.15;
+      if (this.layout.canPanY) this.camY += dy * 1.15;
+      this._recordPan(Math.hypot(dx, dy) * 1.15);
       this._renderPositions();
     };
 
@@ -187,9 +283,10 @@ export class InfiniteTable {
       this.resize();
     };
 
-    document.addEventListener('pointermove', this._onPointerMove, { passive: true });
     document.addEventListener('pointerdown', this._onPointerDown, { passive: true });
+    document.addEventListener('pointermove', this._onPointerMove, { passive: true });
     document.addEventListener('pointerup', this._onPointerUp, { passive: true });
+    document.addEventListener('pointercancel', this._onPointerCancel, { passive: true });
     document.documentElement.addEventListener('mouseleave', this._onPointerLeave);
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('wheel', this._onWheel, { passive: false });
@@ -213,6 +310,7 @@ export class InfiniteTable {
       this.velX = 0;
       this.velY = 0;
       this.keys.clear();
+      this._endDrag(null, true);
       this._updateEdgeCues(0, 0);
     }
   }
@@ -252,10 +350,19 @@ export class InfiniteTable {
   resize() {
     this.viewportW = window.innerWidth;
     this.viewportH = window.innerHeight;
-    this._rebuild();
+    // Avoid destroying and rebuilding 185 DOM nodes when mobile URL bars collapse/expand slightly
+    const dw = Math.abs(this.viewportW - this.lastBuildW);
+    const dh = Math.abs(this.viewportH - this.lastBuildH);
+    if (dw > 12 || dh > 120) {
+      this._rebuild();
+    } else {
+      this._renderPositions();
+    }
   }
 
   _rebuild() {
+    this.lastBuildW = this.viewportW;
+    this.lastBuildH = this.viewportH;
     this.layout = computeLayout(this.items, this.viewportW, this.viewportH);
     this.layerEl.innerHTML = '';
     this.slots = [];
@@ -304,17 +411,21 @@ export class InfiniteTable {
       body.appendChild(tag);
       btn.appendChild(body);
 
-      const slotObj = { item, el: btn, x, y, widthPx, heightPx };
+      const slotObj = { item, el: btn, x, y, widthPx, heightPx, isVisible: null };
 
-      btn.addEventListener('pointerenter', () => {
-        this.hoveredSlot = slotObj;
+      btn.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'mouse') {
+          this.hoveredSlot = slotObj;
+        }
       });
       btn.addEventListener('pointerleave', () => {
         if (this.hoveredSlot === slotObj) this.hoveredSlot = null;
       });
       btn.addEventListener('click', (e) => {
-        if (this.touchMoved) {
-          this.touchMoved = false;
+        if (this.suppressNextClick) {
+          this.suppressNextClick = false;
+          e.preventDefault();
+          e.stopPropagation();
           return;
         }
         e.stopPropagation();
@@ -332,50 +443,55 @@ export class InfiniteTable {
   }
 
   _computeEdgeTargetVelocity() {
-    if (!this.layout || this.paused) return { tx: 0, ty: 0, nx: 0, ny: 0 };
+    if (!this.layout || this.paused || this.drag.active) {
+      return { tx: 0, ty: 0, nx: 0, ny: 0 };
+    }
 
     let nx = 0;
     let ny = 0;
 
-    if (this.keys.has('arrowleft') || this.keys.has('a')) nx -= 0.78;
-    if (this.keys.has('arrowright') || this.keys.has('d')) nx += 0.78;
-    if (this.keys.has('arrowup') || this.keys.has('w')) ny -= 0.78;
-    if (this.keys.has('arrowdown') || this.keys.has('s')) ny += 0.78;
+    if (this.keys.has('arrowleft') || this.keys.has('a')) nx -= 0.85;
+    if (this.keys.has('arrowright') || this.keys.has('d')) nx += 0.85;
+    if (this.keys.has('arrowup') || this.keys.has('w')) ny -= 0.85;
+    if (this.keys.has('arrowdown') || this.keys.has('s')) ny += 0.85;
 
     if (this.pointerInside && nx === 0 && ny === 0) {
-      const zoneX = clamp(this.viewportW * 0.14, 72, 136);
-      const zoneY = clamp(this.viewportH * 0.14, 72, 136);
+      const zoneX = clamp(this.viewportW * 0.14, 72, 148);
+      const zoneY = clamp(this.viewportH * 0.14, 72, 148);
 
       if (this.layout.canPanX) {
         if (this.pointerX < zoneX) {
           const t = clamp(1 - this.pointerX / zoneX, 0, 1);
-          nx = -(t * t);
+          nx = -Math.pow(t, 1.35);
         } else if (this.pointerX > this.viewportW - zoneX) {
           const t = clamp(1 - (this.viewportW - this.pointerX) / zoneX, 0, 1);
-          nx = t * t;
+          nx = Math.pow(t, 1.35);
         }
       }
 
       if (this.layout.canPanY) {
         if (this.pointerY < zoneY) {
           const t = clamp(1 - this.pointerY / zoneY, 0, 1);
-          ny = -(t * t);
+          ny = -Math.pow(t, 1.35);
         } else if (this.pointerY > this.viewportH - zoneY) {
           const t = clamp(1 - (this.viewportH - this.pointerY) / zoneY, 0, 1);
-          ny = t * t;
+          ny = Math.pow(t, 1.35);
         }
       }
 
-      if (this.hoveredSlot) {
-        nx *= 0.6;
-        ny *= 0.6;
+      // Gentle precision dampening only near the inner edge zone when hovering an item
+      if (this.hoveredSlot && Math.max(Math.abs(nx), Math.abs(ny)) < 0.35) {
+        nx *= 0.85;
+        ny *= 0.85;
       }
     }
 
     if (!this.layout.canPanX) nx = 0;
     if (!this.layout.canPanY) ny = 0;
 
-    const maxSpeed = 720;
+    // Adaptive max speed scaled smoothly to tabletop dimensions
+    const span = Math.max(this.layout.periodX || 0, this.layout.periodY || 0);
+    const maxSpeed = clamp(span * 0.42, 850, 1480);
     return { tx: nx * maxSpeed, ty: ny * maxSpeed, nx, ny };
   }
 
@@ -409,10 +525,12 @@ export class InfiniteTable {
       this.camY = wrapDelta(this.camY, 0, periodY);
     }
 
+    // GPU-composited modulo translate3d replaces full-viewport background-position repaints
     if (this.napEl) {
-      const napX = -this.camX * 0.45;
-      const napY = -this.camY * 0.45;
-      this.napEl.style.backgroundPosition = `${napX.toFixed(1)}px ${napY.toFixed(1)}px`;
+      const tile = VELVET_TILE_SIZE;
+      const napX = (((-this.camX * 0.45) % tile) + tile) % tile - tile;
+      const napY = (((-this.camY * 0.45) % tile) + tile) % tile - tile;
+      this.napEl.style.transform = `translate3d(${napX.toFixed(1)}px, ${napY.toFixed(1)}px, 0)`;
     }
 
     let visibleCount = 0;
@@ -429,11 +547,15 @@ export class InfiniteTable {
         top <= this.viewportH + cullBuffer;
 
       if (inView) {
-        slot.el.style.visibility = 'visible';
+        if (slot.isVisible !== true) {
+          slot.el.style.visibility = 'visible';
+          slot.isVisible = true;
+        }
         slot.el.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
         visibleCount += 1;
-      } else {
+      } else if (slot.isVisible !== false) {
         slot.el.style.visibility = 'hidden';
+        slot.isVisible = false;
       }
     }
 
@@ -454,27 +576,46 @@ export class InfiniteTable {
       this.lastFrameTime = now;
 
       if (!this.paused && this.layout) {
-        const { tx, ty, nx, ny } = this._computeEdgeTargetVelocity();
-        const blend = 1 - Math.exp(-8.5 * dt);
+        if (this.drag.active) {
+          // Strict 1:1 drag displacement — NEVER integrate velocity while pointer is down
+          const dx = this.drag.pendingDx;
+          const dy = this.drag.pendingDy;
+          this.drag.pendingDx = 0;
+          this.drag.pendingDy = 0;
 
-        if (!this.touchActive) {
-          this.velX += (tx - this.velX) * blend;
-          this.velY += (ty - this.velY) * blend;
-        }
-
-        if (Math.abs(this.velX) > 0.35 || Math.abs(this.velY) > 0.35) {
-          const stepX = this.velX * dt;
-          const stepY = this.velY * dt;
-          if (this.layout.canPanX) this.camX += stepX;
-          if (this.layout.canPanY) this.camY += stepY;
-          this._recordPan(Math.hypot(stepX, stepY));
-          this._renderPositions();
+          if (dx !== 0 || dy !== 0) {
+            if (this.layout.canPanX) this.camX -= dx;
+            if (this.layout.canPanY) this.camY -= dy;
+            this._recordPan(Math.hypot(dx, dy));
+            this._renderPositions();
+          }
+          this._updateEdgeCues(0, 0);
         } else {
-          this.velX = 0;
-          this.velY = 0;
-        }
+          const { tx, ty, nx, ny } = this._computeEdgeTargetVelocity();
+          if (Math.abs(tx) > 0.1 || Math.abs(ty) > 0.1) {
+            const blend = 1 - Math.exp(-9.0 * dt);
+            this.velX += (tx - this.velX) * blend;
+            this.velY += (ty - this.velY) * blend;
+          } else {
+            // Smooth exponential coasting decay after drag release or leaving edge zone
+            const decay = Math.exp(-4.8 * dt);
+            this.velX *= decay;
+            this.velY *= decay;
+          }
 
-        this._updateEdgeCues(nx, ny);
+          if (Math.abs(this.velX) > 0.4 || Math.abs(this.velY) > 0.4) {
+            const stepX = this.velX * dt;
+            const stepY = this.velY * dt;
+            if (this.layout.canPanX) this.camX += stepX;
+            if (this.layout.canPanY) this.camY += stepY;
+            this._recordPan(Math.hypot(stepX, stepY));
+            this._renderPositions();
+          } else {
+            this.velX = 0;
+            this.velY = 0;
+          }
+          this._updateEdgeCues(nx, ny);
+        }
       }
 
       this.rafId = requestAnimationFrame(tick);
@@ -488,9 +629,14 @@ export class InfiniteTable {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    document.removeEventListener('pointermove', this._onPointerMove);
+    if (this._suppressTimer) {
+      clearTimeout(this._suppressTimer);
+      this._suppressTimer = null;
+    }
     document.removeEventListener('pointerdown', this._onPointerDown);
+    document.removeEventListener('pointermove', this._onPointerMove);
     document.removeEventListener('pointerup', this._onPointerUp);
+    document.removeEventListener('pointercancel', this._onPointerCancel);
     document.documentElement.removeEventListener('mouseleave', this._onPointerLeave);
     window.removeEventListener('blur', this._onBlur);
     window.removeEventListener('wheel', this._onWheel);
