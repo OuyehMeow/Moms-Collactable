@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { resolveConfig } from '../src/server/config.mjs';
 import { syncFromGDrive } from '../src/server/storage/gdriveProvider.mjs';
+import { findPythonWithPillow } from './pythonHelper.mjs';
 
 const args = process.argv.slice(2);
 const replaceDemo = args.includes('--replace');
@@ -41,14 +42,21 @@ try {
   );
 
   if (!skipThumbs) {
-    const thumbDir = path.join(config.dataRoot, 'cache', 'thumbs');
-    const thumbScript = path.join(config.repoRoot, 'scripts', 'generate_thumbnails.py');
-    console.log(`[thumbs] Generating WebP thumbnails -> ${thumbDir}`);
-    execFileSync(
-      'python3',
-      [thumbScript, '--media-dir', config.mediaDir, '--thumb-dir', thumbDir, '--max-edge', '520', '--quality', '86'],
-      { stdio: 'inherit' }
-    );
+    const py = findPythonWithPillow();
+    if (py) {
+      const thumbDir = path.join(config.dataRoot, 'cache', 'thumbs');
+      const thumbScript = path.join(config.repoRoot, 'scripts', 'generate_thumbnails.py');
+      console.log(`[thumbs] Generating WebP thumbnails via ${py.cmd} -> ${thumbDir}`);
+      execFileSync(
+        py.cmd,
+        [...py.prefixArgs, thumbScript, '--media-dir', config.mediaDir, '--thumb-dir', thumbDir, '--max-edge', '520', '--quality', '86'],
+        { stdio: 'inherit' }
+      );
+    } else {
+      console.log(
+        '[thumbs] 未检测到含 Pillow 的 Python（已尝试 python3 / python / py -3），已跳过缩略图生成。'
+      );
+    }
   }
 } catch (err) {
   console.error('同步失败:', err.message);

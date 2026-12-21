@@ -16,15 +16,7 @@ import {
   buildCollectionFromCatalog,
   parseCsvRows,
 } from '../src/server/storage/gdriveProvider.mjs';
-
-function hasPythonPillow() {
-  try {
-    execFileSync('python3', ['-c', 'import PIL'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { findPythonWithPillow } from './pythonHelper.mjs';
 
 function main() {
   const args = process.argv.slice(2);
@@ -161,18 +153,19 @@ function main() {
   );
 
   if (!skipThumbs) {
-    if (hasPythonPillow()) {
+    const py = findPythonWithPillow();
+    if (py) {
       const thumbDir = path.join(config.cacheDir, 'thumbs');
       const thumbScript = path.join(config.repoRoot, 'scripts', 'generate_thumbnails.py');
-      console.log(`[thumbs] Generating WebP thumbnails -> ${thumbDir}`);
+      console.log(`[thumbs] Generating WebP thumbnails via ${[py.cmd, ...py.prefixArgs].join(' ')} -> ${thumbDir}`);
       execFileSync(
-        'python3',
-        [thumbScript, '--media-dir', config.mediaDir, '--thumb-dir', thumbDir, '--max-edge', '520', '--quality', '86'],
+        py.cmd,
+        [...py.prefixArgs, thumbScript, '--media-dir', config.mediaDir, '--thumb-dir', thumbDir, '--max-edge', '520', '--quality', '86'],
         { stdio: 'inherit' }
       );
     } else {
       console.log(
-        '[thumbs] 未检测到 Python Pillow，已跳过缩略图生成（展厅仍可正常使用原图；安装 pip3 install pillow 后重跑可生成轻量 WebP）。'
+        '[thumbs] 未检测到含 Pillow 的 Python（已尝试 $PYTHON / python3 / python / py -3），已跳过缩略图生成（展厅仍可正常使用原图；安装 pip3 install pillow 后重跑可生成轻量 WebP）。'
       );
     }
   }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { resolveConfig } from '../src/server/config.mjs';
 import { createAppServer } from '../src/server/index.mjs';
 import { buildCollectionFromCatalog } from '../src/server/storage/gdriveProvider.mjs';
+import { findPythonWithPillow } from '../scripts/pythonHelper.mjs';
 
 test('resolveConfig respects precedence: CLI > env > user-config > fallback', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-cfg-'));
@@ -227,4 +228,9 @@ test('buildCollectionFromCatalog maps cover/stamp/cinderella, MV groups, and rel
     byId.get('item_cover').relatedStampItems.map((r) => r.id).sort(),
     ['item_stamp', 'mv_34_01']
   );
+});
+
+test('findPythonWithPillow resolves a working Python interpreter with PIL', () => {
+  const py = findPythonWithPillow();
+  assert.ok(py && typeof py.cmd === 'string' && Array.isArray(py.prefixArgs));
 });
