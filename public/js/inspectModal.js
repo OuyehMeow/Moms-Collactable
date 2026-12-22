@@ -495,7 +495,8 @@ export class InspectModal {
 
     // Hide detached floor shadow when an oversized 1:1 sheet exceeds stage bounds
     const isOversized =
-      stageRect.height > 0 && height > stageRect.height * 0.92;
+      (stageRect.height > 0 && height > stageRect.height * 0.92) ||
+      (stageRect.width > 0 && width > stageRect.width * 0.92);
     this.shadowEl.style.opacity = isOversized ? '0' : '1';
   }
 
@@ -513,6 +514,15 @@ export class InspectModal {
           this.frontImgEl.src = fullUrl;
           this.specularEl.style.maskImage = `url("${fullUrl}")`;
           this.specularEl.style.webkitMaskImage = `url("${fullUrl}")`;
+          const paperSlices = this.rimStackEl.querySelectorAll('.rim-slice--paper');
+          for (const slice of paperSlices) {
+            slice.style.maskImage = `url("${fullUrl}")`;
+            slice.style.webkitMaskImage = `url("${fullUrl}")`;
+          }
+          if (this.backFaceEl.style.maskImage) {
+            this.backFaceEl.style.maskImage = `url("${fullUrl}")`;
+            this.backFaceEl.style.webkitMaskImage = `url("${fullUrl}")`;
+          }
         }
       };
       hiRes.src = fullUrl;
@@ -545,8 +555,12 @@ export class InspectModal {
         if (isCash && imgUrl) {
           slice.style.maskImage = `url("${imgUrl}")`;
           slice.style.webkitMaskImage = `url("${imgUrl}")`;
-          slice.style.maskSize = '100% 100%';
-          slice.style.webkitMaskSize = '100% 100%';
+          slice.style.maskSize = 'contain';
+          slice.style.webkitMaskSize = 'contain';
+          slice.style.maskRepeat = 'no-repeat';
+          slice.style.webkitMaskRepeat = 'no-repeat';
+          slice.style.maskPosition = 'center';
+          slice.style.webkitMaskPosition = 'center';
           slice.style.borderRadius = '0';
         }
         this.rimStackEl.appendChild(slice);
@@ -562,8 +576,8 @@ export class InspectModal {
         if (isCash && imgUrl) {
           this.backFaceEl.style.maskImage = `url("${imgUrl}")`;
           this.backFaceEl.style.webkitMaskImage = `url("${imgUrl}")`;
-          this.backFaceEl.style.maskSize = '100% 100%';
-          this.backFaceEl.style.webkitMaskSize = '100% 100%';
+          this.backFaceEl.style.maskSize = 'contain';
+          this.backFaceEl.style.webkitMaskSize = 'contain';
           this.backFaceEl.style.borderRadius = '0';
         }
       }
@@ -587,8 +601,8 @@ export class InspectModal {
       if (imgUrl) {
         this.backFaceEl.style.maskImage = `url("${imgUrl}")`;
         this.backFaceEl.style.webkitMaskImage = `url("${imgUrl}")`;
-        this.backFaceEl.style.maskSize = '100% 100%';
-        this.backFaceEl.style.webkitMaskSize = '100% 100%';
+        this.backFaceEl.style.maskSize = 'contain';
+        this.backFaceEl.style.webkitMaskSize = 'contain';
       }
     }
 

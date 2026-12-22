@@ -138,6 +138,7 @@
 .inspect-stage-wrap {
   position: relative;
   z-index: 2;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -174,6 +175,7 @@
 
 .inspect-3d-object {
   position: relative;
+  flex: 0 0 auto;
   transform-style: preserve-3d;
   cursor: grab;
   pointer-events: auto;
@@ -237,10 +239,10 @@
 /* Stamp paper thickness rim (masked dynamically to exact stamp PNG/SVG silhouette) */
 .rim-slice--paper {
   background-color: #d9cfb9;
-  mask-size: 100% 100%;
+  mask-size: contain;
   mask-repeat: no-repeat;
   mask-position: center;
-  -webkit-mask-size: 100% 100%;
+  -webkit-mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
   filter: brightness(0.72);
@@ -251,6 +253,10 @@
   inset: 0;
   pointer-events: none;
   backface-visibility: hidden;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
   transform: translateZ(-9px) rotateY(180deg);
 }
 
@@ -279,10 +285,10 @@
   inset: 0;
   pointer-events: none;
   transform: translateZ(2px);
-  mask-size: 100% 100%;
+  mask-size: contain;
   mask-repeat: no-repeat;
   mask-position: center;
-  -webkit-mask-size: 100% 100%;
+  -webkit-mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
   mix-blend-mode: soft-light;
