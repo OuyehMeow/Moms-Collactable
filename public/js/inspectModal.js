@@ -675,17 +675,11 @@ export class InspectModal {
 
       const ul = document.createElement('ul');
       ul.className = 'placard-stamp-list';
-      for (const st of item.stampsContained.slice(0, 12)) {
+      for (const st of item.stampsContained) {
         const li = document.createElement('li');
         const qty = Number(st.quantity_in_item) > 1 ? ` ×${st.quantity_in_item}` : '';
         const meta = [st.denomination, st.catalog_ref].filter(Boolean).join(' · ');
         li.textContent = `${st.stamp_name || st.stamp_key}${qty}${meta ? `（${meta}）` : ''}`;
-        ul.appendChild(li);
-      }
-      if (item.stampsContained.length > 12) {
-        const li = document.createElement('li');
-        li.className = 'placard-detail-muted';
-        li.textContent = `……另有 ${item.stampsContained.length - 12} 种`;
         ul.appendChild(li);
       }
       sec.appendChild(ul);
