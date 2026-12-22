@@ -59,12 +59,13 @@ function createVelvetNapDataUrl() {
 }
 
 export class InfiniteTable {
-  constructor({ layerEl, napEl, hintEl, edgeCues, onSelect }) {
+  constructor({ layerEl, napEl, hintEl, edgeCues, onSelect, getPxPerMm }) {
     this.layerEl = layerEl;
     this.napEl = napEl;
     this.hintEl = hintEl;
     this.edgeCues = edgeCues;
     this.onSelect = onSelect;
+    this.getPxPerMm = typeof getPxPerMm === 'function' ? getPxPerMm : null;
 
     this.items = [];
     this.layout = null;
@@ -360,10 +361,17 @@ export class InfiniteTable {
     }
   }
 
+  refreshScale() {
+    this._rebuild();
+  }
+
   _rebuild() {
     this.lastBuildW = this.viewportW;
     this.lastBuildH = this.viewportH;
-    this.layout = computeLayout(this.items, this.viewportW, this.viewportH);
+    const overridePxPerMm = this.getPxPerMm ? this.getPxPerMm() : null;
+    this.layout = computeLayout(this.items, this.viewportW, this.viewportH, {
+      pxPerMm: overridePxPerMm,
+    });
     this.layerEl.innerHTML = '';
     this.slots = [];
     this.hoveredSlot = null;
@@ -411,7 +419,17 @@ export class InfiniteTable {
       body.appendChild(tag);
       btn.appendChild(body);
 
-      const slotObj = { item, el: btn, x, y, widthPx, heightPx, isVisible: null };
+      const slotObj = {
+        item,
+        el: btn,
+        imgEl: img,
+        hiResRequested: false,
+        x,
+        y,
+        widthPx,
+        heightPx,
+        isVisible: null,
+      };
 
       btn.addEventListener('pointerenter', (e) => {
         if (e.pointerType === 'mouse') {
@@ -491,7 +509,7 @@ export class InfiniteTable {
 
     // Adaptive max speed scaled smoothly to tabletop dimensions
     const span = Math.max(this.layout.periodX || 0, this.layout.periodY || 0);
-    const maxSpeed = clamp(span * 0.42, 850, 1480);
+    const maxSpeed = clamp(span * 0.32, 900, 1850);
     return { tx: nx * maxSpeed, ty: ny * maxSpeed, nx, ny };
   }
 
@@ -515,7 +533,7 @@ export class InfiniteTable {
     if (!this.layout) return;
     const cx = this.viewportW / 2;
     const cy = this.viewportH / 2;
-    const { periodX, periodY, canPanX, canPanY, mode } = this.layout;
+    const { periodX, periodY, canPanX, canPanY, mode, pxPerMm } = this.layout;
     const cullBuffer = 180;
 
     if (canPanX && periodX > 0) {
@@ -552,6 +570,23 @@ export class InfiniteTable {
           slot.isVisible = true;
         }
         slot.el.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+
+        // Progressively swap large visible 1:1 specimens from 520px thumb to crisp full-res WebP
+        if (
+          !slot.hiResRequested &&
+          Math.max(slot.widthPx, slot.heightPx) > 460 &&
+          slot.item.imageUrl &&
+          slot.item.imageUrl !== slot.item.thumbUrl
+        ) {
+          slot.hiResRequested = true;
+          const fullUrl = slot.item.imageUrl;
+          const hiRes = new Image();
+          hiRes.onload = () => {
+            if (slot.imgEl) slot.imgEl.src = fullUrl;
+          };
+          hiRes.src = fullUrl;
+        }
+
         visibleCount += 1;
       } else if (slot.isVisible !== false) {
         slot.el.style.visibility = 'hidden';
@@ -564,6 +599,7 @@ export class InfiniteTable {
     this.layerEl.dataset.canPanX = String(canPanX);
     this.layerEl.dataset.canPanY = String(canPanY);
     this.layerEl.dataset.layoutMode = mode;
+    this.layerEl.dataset.pxPerMm = pxPerMm.toFixed(4);
     this.layerEl.dataset.visibleCount = String(visibleCount);
   }
 

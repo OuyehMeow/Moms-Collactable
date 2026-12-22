@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeLayout, wrapDelta } from '../public/js/layoutEngine.js';
+import { CSS_PX_PER_MM, computeLayout, wrapDelta } from '../public/js/layoutEngine.js';
 
 test('wrapDelta returns shortest signed distance in [-period/2, +period/2)', () => {
   const period = 1000;
@@ -129,4 +129,50 @@ test('computeLayout handles empty collections safely', () => {
   assert.equal(layout.positions.length, 0);
   assert.equal(layout.canPanX, false);
   assert.equal(layout.canPanY, false);
+});
+
+test('computeLayout honors exact desktop 1:1 pxPerMm scale with zero overlap and seam safety', () => {
+  const items = [
+    { id: 'cover-1', catalogNo: 'CV-1', category: 'cover', dimensionsMm: { width: 164.8, height: 93.3 } },
+    { id: 'stamp-1', catalogNo: 'ST-1', category: 'stamp', dimensionsMm: { width: 26, height: 40.4 } },
+    { id: 'giant-1', catalogNo: 'LG-1', category: 'cover', dimensionsMm: { width: 580.4, height: 268.7 } },
+    { id: 'sheet-1', catalogNo: 'SH-1', category: 'cinderella', dimensionsMm: { width: 203.3, height: 476.9 } },
+    ...Array.from({ length: 16 }, (_, i) => ({
+      id: `cv-${i}`,
+      catalogNo: `CV-${i + 2}`,
+      category: 'cover',
+      dimensionsMm: { width: 165, height: 95 },
+    })),
+  ];
+
+  const viewportW = 1440;
+  const viewportH = 900;
+  const layout = computeLayout(items, viewportW, viewportH, { pxPerMm: CSS_PX_PER_MM });
+  const byId = new Map(layout.positions.map((p) => [p.item.id, p]));
+
+  assert.equal(layout.mode, 'shelf');
+  assert.ok(Math.abs(layout.pxPerMm - CSS_PX_PER_MM) < 1e-9);
+  assert.ok(Math.abs(byId.get('cover-1').widthPx - 164.8 * CSS_PX_PER_MM) < 1e-6);
+  assert.ok(Math.abs(byId.get('stamp-1').widthPx - 26 * CSS_PX_PER_MM) < 1e-6);
+  assert.ok(Math.abs(byId.get('giant-1').widthPx - 580.4 * CSS_PX_PER_MM) < 1e-6);
+  assert.ok(Math.abs(byId.get('sheet-1').heightPx - 476.9 * CSS_PX_PER_MM) < 1e-6);
+  assert.ok(layout.periodX >= viewportW + layout.maxW + 48);
+  assert.ok(layout.periodY >= viewportH + layout.maxH + 48);
+
+  const byRow = new Map();
+  for (const p of layout.positions) {
+    if (!byRow.has(p.row)) byRow.set(p.row, []);
+    byRow.get(p.row).push(p);
+  }
+  for (const [row, rowItems] of byRow.entries()) {
+    rowItems.sort((a, b) => a.x - b.x);
+    for (let i = 1; i < rowItems.length; i += 1) {
+      const prev = rowItems[i - 1];
+      const cur = rowItems[i];
+      assert.ok(
+        cur.x - cur.widthPx / 2 > prev.x + prev.widthPx / 2,
+        `Overlap on row ${row}: ${prev.item.id} and ${cur.item.id}`
+      );
+    }
+  }
 });

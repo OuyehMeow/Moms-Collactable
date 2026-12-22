@@ -1,5 +1,12 @@
+import { CSS_PX_PER_MM } from './layoutEngine.js';
 import { InfiniteTable } from './infiniteTable.js';
 import { InspectModal } from './inspectModal.js';
+
+const SCALE_STORAGE_KEY = 'moms_collectible_px_per_mm';
+const CAL_MIN_PX_PER_MM = 2.4;
+const CAL_MAX_PX_PER_MM = 6.0;
+const CARD_WIDTH_MM = 85.6;
+const CARD_HEIGHT_MM = 54.0;
 
 const viewportEl = document.getElementById('table-viewport');
 const layerEl = document.getElementById('specimen-layer');
@@ -9,6 +16,16 @@ const emptyStateEl = document.getElementById('empty-state');
 const titleEl = document.getElementById('collection-title');
 const subtitleEl = document.getElementById('collection-subtitle');
 const filterNavEl = document.getElementById('category-filter');
+
+// Calibration popover elements
+const calPopoverEl = document.getElementById('scale-cal-popover');
+const calBackdropEl = document.getElementById('scale-cal-backdrop');
+const calCloseXEl = document.getElementById('cal-close-x');
+const calCardPreviewEl = document.getElementById('cal-card-preview');
+const calSliderEl = document.getElementById('cal-slider');
+const calReadoutEl = document.getElementById('cal-readout');
+const calResetBtnEl = document.getElementById('cal-reset-btn');
+const calDoneBtnEl = document.getElementById('cal-done-btn');
 
 const edgeCues = {
   left: document.getElementById('edge-cue-left'),
@@ -25,17 +42,50 @@ const CATEGORY_META = [
   { key: 'coin', label: '钱币' },
 ];
 
+const desktopMq = window.matchMedia('(hover: hover) and (pointer: fine)');
+const isDesktop = () => desktopMq.matches && window.innerWidth >= 900;
+
+function readSavedPxPerMm() {
+  try {
+    const raw = localStorage.getItem(SCALE_STORAGE_KEY);
+    if (!raw) return null;
+    const val = Number(raw);
+    if (Number.isFinite(val) && val >= CAL_MIN_PX_PER_MM && val <= CAL_MAX_PX_PER_MM) {
+      return val;
+    }
+  } catch {}
+  return null;
+}
+
+function savePxPerMm(val) {
+  try {
+    if (val == null) {
+      localStorage.removeItem(SCALE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SCALE_STORAGE_KEY, val.toFixed(4));
+    }
+  } catch {}
+}
+
+let savedCustomPxPerMm = readSavedPxPerMm();
+let calibratedPxPerMm = savedCustomPxPerMm ?? CSS_PX_PER_MM;
+let calOpen = false;
+
+const getDesktopPxPerMm = () => (isDesktop() ? calibratedPxPerMm : null);
+
 let allItems = [];
 let activeCategory = 'all';
 let catalogRunId = null;
 let filterBtns = [];
 let countEl = null;
+let scaleCalBtn = null;
 
 const table = new InfiniteTable({
   layerEl,
   napEl,
   hintEl,
   edgeCues,
+  getPxPerMm: getDesktopPxPerMm,
   onSelect: (item, rect) => {
     modal.open(item, rect);
   },
@@ -44,7 +94,93 @@ const table = new InfiniteTable({
 const modal = new InspectModal({
   viewportEl,
   table,
+  getDesktopPxPerMm,
 });
+
+function updateCalPreview() {
+  if (calCardPreviewEl) {
+    calCardPreviewEl.style.width = `${(CARD_WIDTH_MM * calibratedPxPerMm).toFixed(1)}px`;
+    calCardPreviewEl.style.height = `${(CARD_HEIGHT_MM * calibratedPxPerMm).toFixed(1)}px`;
+  }
+  if (calSliderEl) {
+    calSliderEl.value = calibratedPxPerMm.toFixed(2);
+  }
+  if (calReadoutEl) {
+    const dpi = Math.round(calibratedPxPerMm * 25.4);
+    calReadoutEl.textContent = `${dpi} DPI · ${calibratedPxPerMm.toFixed(2)} px/mm`;
+  }
+  if (scaleCalBtn) {
+    scaleCalBtn.classList.toggle('is-calibrated', savedCustomPxPerMm != null);
+    scaleCalBtn.title = `当前桌面 1:1 比例：${Math.round(calibratedPxPerMm * 25.4)} DPI (${calibratedPxPerMm.toFixed(2)} px/mm)，点击校准`;
+  }
+}
+
+function openCalPopover() {
+  if (!calPopoverEl || !isDesktop()) return;
+  calOpen = true;
+  updateCalPreview();
+  calPopoverEl.hidden = false;
+  table.setPaused(true);
+  calSliderEl?.focus();
+}
+
+function closeCalPopover() {
+  if (!calPopoverEl || !calOpen) return;
+  calOpen = false;
+  calPopoverEl.hidden = true;
+  if (!modal.isOpen) {
+    table.setPaused(false);
+  }
+  scaleCalBtn?.focus({ preventScroll: true });
+}
+
+function applyCalibratedScale(val, persist = true) {
+  const clamped = Math.min(CAL_MAX_PX_PER_MM, Math.max(CAL_MIN_PX_PER_MM, Number(val)));
+  if (!Number.isFinite(clamped)) return;
+  calibratedPxPerMm = clamped;
+  savedCustomPxPerMm = persist ? clamped : null;
+  if (persist) {
+    savePxPerMm(clamped);
+  } else {
+    savePxPerMm(null);
+  }
+  updateCalPreview();
+  table.refreshScale();
+  modal.refreshScale();
+}
+
+calSliderEl?.addEventListener('input', (e) => {
+  applyCalibratedScale(e.target.value, true);
+});
+calResetBtnEl?.addEventListener('click', () => {
+  applyCalibratedScale(CSS_PX_PER_MM, false);
+});
+calDoneBtnEl?.addEventListener('click', closeCalPopover);
+calCloseXEl?.addEventListener('click', closeCalPopover);
+calBackdropEl?.addEventListener('click', closeCalPopover);
+window.addEventListener('keydown', (e) => {
+  if (calOpen && e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeCalPopover();
+  }
+}, true);
+
+function syncDesktopCalVisibility() {
+  if (scaleCalBtn) {
+    scaleCalBtn.hidden = !isDesktop();
+  }
+  if (!isDesktop() && calOpen) {
+    closeCalPopover();
+  }
+  if (modal.isOpen) {
+    modal.refreshScale();
+  }
+}
+window.addEventListener('resize', syncDesktopCalVisibility);
+if (typeof desktopMq.addEventListener === 'function') {
+  desktopMq.addEventListener('change', syncDesktopCalVisibility);
+}
 
 function buildFilterBar(items) {
   if (!filterNavEl) return;
@@ -77,6 +213,23 @@ function buildFilterBar(items) {
   countEl.className = 'collection-count';
   countEl.setAttribute('aria-live', 'polite');
   filterNavEl.appendChild(countEl);
+
+  scaleCalBtn = document.createElement('button');
+  scaleCalBtn.id = 'scale-cal-btn';
+  scaleCalBtn.type = 'button';
+  scaleCalBtn.className = 'scale-cal-trigger';
+  scaleCalBtn.textContent = '1:1';
+  scaleCalBtn.setAttribute('aria-haspopup', 'dialog');
+  scaleCalBtn.hidden = !isDesktop();
+  scaleCalBtn.addEventListener('click', () => {
+    if (calOpen) {
+      closeCalPopover();
+    } else {
+      openCalPopover();
+    }
+  });
+  filterNavEl.appendChild(scaleCalBtn);
+  updateCalPreview();
 }
 
 function applyFilter(category) {

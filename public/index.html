@@ -212,6 +212,69 @@
       </div>
     </div>
 
+    <!-- Desktop 1:1 physical scale monitor calibration popover -->
+    <div
+      id="scale-cal-popover"
+      class="scale-cal-popover"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="scale-cal-title"
+      hidden
+    >
+      <div id="scale-cal-backdrop" class="scale-cal-backdrop"></div>
+      <div class="scale-cal-panel">
+        <div class="scale-cal-head">
+          <div>
+            <h2 id="scale-cal-title" class="scale-cal-title">桌面 1:1 实物尺寸校准</h2>
+            <p class="scale-cal-desc">
+              将标准银行卡（85.6&nbsp;&times;&nbsp;54.0&nbsp;mm）贴在屏幕上，拖动滑块对齐边缘，即可实现毫米级&nbsp;1:1&nbsp;真实尺寸。
+            </p>
+          </div>
+          <button
+            id="cal-close-x"
+            class="scale-cal-close"
+            type="button"
+            aria-label="关闭校准窗口 (Esc)"
+          >
+            &times;
+          </button>
+        </div>
+
+        <div class="scale-cal-stage">
+          <div id="cal-card-preview" class="scale-cal-card" aria-label="标准银行卡 1:1 参照框">
+            <span class="scale-cal-card-chip" aria-hidden="true"></span>
+            <span class="scale-cal-card-spec">85.6 &times; 54.0 mm</span>
+            <span class="scale-cal-card-label">标准银行卡 / 身份证参照框</span>
+          </div>
+        </div>
+
+        <div class="scale-cal-controls">
+          <div class="scale-cal-slider-row">
+            <label for="cal-slider" class="scale-cal-label">显示比例</label>
+            <input
+              id="cal-slider"
+              class="scale-cal-slider"
+              type="range"
+              min="2.4"
+              max="6.0"
+              step="0.02"
+              value="3.78"
+            />
+            <span id="cal-readout" class="scale-cal-readout">96 DPI · 3.78 px/mm</span>
+          </div>
+
+          <div class="scale-cal-actions">
+            <button id="cal-reset-btn" class="scale-cal-btn-secondary" type="button">
+              恢复默认 (96 DPI)
+            </button>
+            <button id="cal-done-btn" class="scale-cal-btn-primary" type="button">
+              完成
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/js/main.js"></script>
   </body>
 </html>

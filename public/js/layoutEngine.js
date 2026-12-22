@@ -8,6 +8,9 @@
  *   2. Orderly Museum Shelf Packing (when sizes vary widely, e.g. 26mm stamps to 580mm sheets)
  */
 
+/** Standard CSS reference millimeter density (96 CSS px per inch / 25.4 mm). */
+export const CSS_PX_PER_MM = 96 / 25.4;
+
 export function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
@@ -37,8 +40,9 @@ function median(values) {
 
 /**
  * Compute uniform physical scale, balanced orderly placement, and seam-safe wrap periods.
+ * Pass `options.pxPerMm` (or `options.trueScale: true`) for desktop 1:1 real-world sizing.
  */
-export function computeLayout(items, viewportW, viewportH) {
+export function computeLayout(items, viewportW, viewportH, options = {}) {
   const safeW = Math.max(320, viewportW || 1440);
   const safeH = Math.max(320, viewportH || 900);
   const count = Array.isArray(items) ? items.length : 0;
@@ -46,7 +50,7 @@ export function computeLayout(items, viewportW, viewportH) {
   if (count === 0) {
     return {
       mode: 'grid',
-      pxPerMm: 4,
+      pxPerMm: options.pxPerMm > 0 ? options.pxPerMm : options.trueScale ? CSS_PX_PER_MM : 4,
       cols: 0,
       rows: 0,
       cellW: 0,
@@ -90,10 +94,17 @@ export function computeLayout(items, viewportW, viewportH) {
   });
 
   const medianMaxMm = median(rawDims.map((d) => Math.max(d.wMm, d.hMm)));
-  const pxPerMm =
-    medianMaxMm <= 75
-      ? clamp(Math.min(safeW, safeH) / 210, 3.4, 4.6)
-      : clamp(Math.min(safeW, safeH) / (medianMaxMm * 3.85), 1.05, 2.2);
+  let pxPerMm;
+  if (Number.isFinite(options.pxPerMm) && options.pxPerMm > 0) {
+    pxPerMm = options.pxPerMm;
+  } else if (options.trueScale) {
+    pxPerMm = CSS_PX_PER_MM;
+  } else {
+    pxPerMm =
+      medianMaxMm <= 75
+        ? clamp(Math.min(safeW, safeH) / 210, 3.4, 4.6)
+        : clamp(Math.min(safeW, safeH) / (medianMaxMm * 3.85), 1.05, 2.2);
+  }
 
   const sized = rawDims.map((d) => ({
     item: d.item,
@@ -190,8 +201,8 @@ export function computeLayout(items, viewportW, viewportH) {
     );
   });
 
-  const gapX = clamp(pxPerMm * 24, 30, 48);
-  const gapY = clamp(pxPerMm * 28, 36, 54);
+  const gapX = clamp(pxPerMm * 18, 30, 72);
+  const gapY = clamp(pxPerMm * 20, 36, 80);
   const outerMarginX = gapX;
   const outerMarginY = gapY;
 
@@ -200,9 +211,10 @@ export function computeLayout(items, viewportW, viewportH) {
     0
   );
   const targetAspect = 1.55;
+  const maxRowCap = Math.max(4800, maxW * 5);
   const targetRowWidth = Math.max(
     maxW + outerMarginX * 2,
-    Math.min(Math.max(safeW * 1.45, Math.sqrt(totalArea * targetAspect)), 4800)
+    Math.min(Math.max(safeW * 1.45, Math.sqrt(totalArea * targetAspect)), maxRowCap)
   );
 
   // Pack left-to-right onto clean horizontal shelves
@@ -266,7 +278,6 @@ export function computeLayout(items, viewportW, viewportH) {
     cursorY += sh.height + gapY;
   }
 
-  // Keep camera start centered near a richly balanced middle region of the exhibition
   return {
     mode: 'shelf',
     pxPerMm,
