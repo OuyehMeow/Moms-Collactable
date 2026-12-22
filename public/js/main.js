@@ -26,6 +26,7 @@ const calSliderEl = document.getElementById('cal-slider');
 const calReadoutEl = document.getElementById('cal-readout');
 const calResetBtnEl = document.getElementById('cal-reset-btn');
 const calDoneBtnEl = document.getElementById('cal-done-btn');
+const inspectCalBtnEl = document.getElementById('inspect-cal-btn');
 
 const edgeCues = {
   left: document.getElementById('edge-cue-left'),
@@ -78,14 +79,12 @@ let activeCategory = 'all';
 let catalogRunId = null;
 let filterBtns = [];
 let countEl = null;
-let scaleCalBtn = null;
 
 const table = new InfiniteTable({
   layerEl,
   napEl,
   hintEl,
   edgeCues,
-  getPxPerMm: getDesktopPxPerMm,
   onSelect: (item, rect) => {
     modal.open(item, rect);
   },
@@ -95,9 +94,15 @@ const modal = new InspectModal({
   viewportEl,
   table,
   getDesktopPxPerMm,
+  onOpenCalibration: () => openCalPopover(),
+  isSubDialogOpen: () => calOpen,
+  onStateChange: (open) => {
+    if (!open && calOpen) closeCalPopover();
+  },
 });
 
 function updateCalPreview() {
+  const dpi = Math.round(calibratedPxPerMm * 25.4);
   if (calCardPreviewEl) {
     calCardPreviewEl.style.width = `${(CARD_WIDTH_MM * calibratedPxPerMm).toFixed(1)}px`;
     calCardPreviewEl.style.height = `${(CARD_HEIGHT_MM * calibratedPxPerMm).toFixed(1)}px`;
@@ -106,12 +111,12 @@ function updateCalPreview() {
     calSliderEl.value = calibratedPxPerMm.toFixed(2);
   }
   if (calReadoutEl) {
-    const dpi = Math.round(calibratedPxPerMm * 25.4);
     calReadoutEl.textContent = `${dpi} DPI · ${calibratedPxPerMm.toFixed(2)} px/mm`;
   }
-  if (scaleCalBtn) {
-    scaleCalBtn.classList.toggle('is-calibrated', savedCustomPxPerMm != null);
-    scaleCalBtn.title = `当前桌面 1:1 比例：${Math.round(calibratedPxPerMm * 25.4)} DPI (${calibratedPxPerMm.toFixed(2)} px/mm)，点击校准`;
+  if (inspectCalBtnEl) {
+    inspectCalBtnEl.textContent = `校准 · ${dpi} DPI`;
+    inspectCalBtnEl.classList.toggle('is-calibrated', savedCustomPxPerMm != null);
+    inspectCalBtnEl.title = `当前桌面 1:1 比例：${dpi} DPI (${calibratedPxPerMm.toFixed(2)} px/mm)，点击校准`;
   }
 }
 
@@ -130,8 +135,9 @@ function closeCalPopover() {
   calPopoverEl.hidden = true;
   if (!modal.isOpen) {
     table.setPaused(false);
+  } else {
+    inspectCalBtnEl?.focus({ preventScroll: true });
   }
-  scaleCalBtn?.focus({ preventScroll: true });
 }
 
 function applyCalibratedScale(val, persist = true) {
@@ -145,8 +151,7 @@ function applyCalibratedScale(val, persist = true) {
     savePxPerMm(null);
   }
   updateCalPreview();
-  table.refreshScale();
-  modal.refreshScale();
+  modal.setScaleMode('true', { preserveView: true });
 }
 
 calSliderEl?.addEventListener('input', (e) => {
@@ -158,29 +163,30 @@ calResetBtnEl?.addEventListener('click', () => {
 calDoneBtnEl?.addEventListener('click', closeCalPopover);
 calCloseXEl?.addEventListener('click', closeCalPopover);
 calBackdropEl?.addEventListener('click', closeCalPopover);
-window.addEventListener('keydown', (e) => {
-  if (calOpen && e.key === 'Escape') {
-    e.preventDefault();
-    e.stopPropagation();
-    closeCalPopover();
-  }
-}, true);
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (calOpen && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      e.stopPropagation();
+      closeCalPopover();
+    }
+  },
+  true
+);
 
 function syncDesktopCalVisibility() {
-  if (scaleCalBtn) {
-    scaleCalBtn.hidden = !isDesktop();
-  }
   if (!isDesktop() && calOpen) {
     closeCalPopover();
   }
-  if (modal.isOpen) {
-    modal.refreshScale();
-  }
+  modal.refreshScale();
 }
 window.addEventListener('resize', syncDesktopCalVisibility);
 if (typeof desktopMq.addEventListener === 'function') {
   desktopMq.addEventListener('change', syncDesktopCalVisibility);
 }
+updateCalPreview();
 
 function buildFilterBar(items) {
   if (!filterNavEl) return;
@@ -213,23 +219,6 @@ function buildFilterBar(items) {
   countEl.className = 'collection-count';
   countEl.setAttribute('aria-live', 'polite');
   filterNavEl.appendChild(countEl);
-
-  scaleCalBtn = document.createElement('button');
-  scaleCalBtn.id = 'scale-cal-btn';
-  scaleCalBtn.type = 'button';
-  scaleCalBtn.className = 'scale-cal-trigger';
-  scaleCalBtn.textContent = '1:1';
-  scaleCalBtn.setAttribute('aria-haspopup', 'dialog');
-  scaleCalBtn.hidden = !isDesktop();
-  scaleCalBtn.addEventListener('click', () => {
-    if (calOpen) {
-      closeCalPopover();
-    } else {
-      openCalPopover();
-    }
-  });
-  filterNavEl.appendChild(scaleCalBtn);
-  updateCalPreview();
 }
 
 function applyFilter(category) {

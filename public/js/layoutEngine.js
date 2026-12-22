@@ -201,8 +201,8 @@ export function computeLayout(items, viewportW, viewportH, options = {}) {
     );
   });
 
-  const gapX = clamp(pxPerMm * 18, 30, 72);
-  const gapY = clamp(pxPerMm * 20, 36, 80);
+  const gapX = clamp(pxPerMm * 24, 30, 72);
+  const gapY = clamp(pxPerMm * 28, 36, 80);
   const outerMarginX = gapX;
   const outerMarginY = gapY;
 

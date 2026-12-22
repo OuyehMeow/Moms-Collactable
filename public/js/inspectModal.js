@@ -19,10 +19,19 @@ function isMeaningful(val) {
 }
 
 export class InspectModal {
-  constructor({ viewportEl, table, getDesktopPxPerMm, onStateChange }) {
+  constructor({
+    viewportEl,
+    table,
+    getDesktopPxPerMm,
+    onOpenCalibration,
+    isSubDialogOpen,
+    onStateChange,
+  }) {
     this.viewportEl = viewportEl;
     this.table = table;
     this.getDesktopPxPerMm = typeof getDesktopPxPerMm === 'function' ? getDesktopPxPerMm : null;
+    this.onOpenCalibration = typeof onOpenCalibration === 'function' ? onOpenCalibration : null;
+    this.isSubDialogOpen = typeof isSubDialogOpen === 'function' ? isSubDialogOpen : null;
     this.onStateChange = onStateChange;
 
     this.modalEl = document.getElementById('inspect-modal');
@@ -30,6 +39,12 @@ export class InspectModal {
     this.closeBtn = document.getElementById('inspect-close-btn');
     this.prevBtn = document.getElementById('inspect-prev-btn');
     this.nextBtn = document.getElementById('inspect-next-btn');
+
+    // Modal-only desktop 1:1 scale toggle & calibration trigger
+    this.scaleControlsEl = document.getElementById('inspect-scale-controls');
+    this.modeTrueBtn = document.getElementById('inspect-mode-true');
+    this.modeFitBtn = document.getElementById('inspect-mode-fit');
+    this.calBtn = document.getElementById('inspect-cal-btn');
 
     this.stageEl = document.getElementById('inspect-3d-stage');
     this.objectEl = document.getElementById('inspect-3d-object');
@@ -69,7 +84,7 @@ export class InspectModal {
     this.targetRotX = 0;
     this.targetRotY = 0;
 
-    // Wheel zoom & pan state
+    // Wheel zoom, pan & scale mode state
     this.zoom = 1;
     this.targetZoom = 1;
     this.panX = 0;
@@ -78,22 +93,31 @@ export class InspectModal {
     this.targetPanY = 0;
     this.baseWidth = 0;
     this.baseHeight = 0;
+    this.scaleMode = 'true';
     this.isTrueScale = false;
 
-    // Left-button 3D rotate tracking
-    this.isPressing = false;
-    this.pointerId = null;
-    this.pressStartX = 0;
-    this.pressStartY = 0;
-    this.pressStartTime = 0;
-    this.hasDragged = false;
-    this.orbitPhase = 0;
-
-    // Right-button pan tracking (useful when zoomed in or viewing oversized 1:1 sheets)
+    // Left-button drag pan tracking
     this.isPanning = false;
     this.panPointerId = null;
+    this.panStartedOnObject = false;
+    this.panStartX = 0;
+    this.panStartY = 0;
     this.panLastX = 0;
     this.panLastY = 0;
+    this.panMoved = false;
+    this.panCaptured = false;
+    this.suppressNextScrimClick = false;
+    this._suppressTimer = null;
+
+    // Middle-button (wheel press) tracking: short click resets, hold/drag tilts 3D angle
+    this.isMiddlePressing = false;
+    this.middlePointerId = null;
+    this.middleStartX = 0;
+    this.middleStartY = 0;
+    this.middleStartTime = 0;
+    this.middleHasDragged = false;
+    this.middleDidRotate = false;
+    this.orbitPhase = 0;
 
     this.rafId = null;
     this.lastFrameTime = 0;
@@ -110,9 +134,11 @@ export class InspectModal {
     this.items = Array.isArray(items) ? items : [];
   }
 
-  _isOverPlacard(target) {
+  _isOverInteractiveChrome(target) {
     return Boolean(
-      target && typeof target.closest === 'function' && target.closest('#museum-placard')
+      target &&
+        typeof target.closest === 'function' &&
+        target.closest('#museum-placard, #inspect-close-btn, #inspect-scale-controls')
     );
   }
 
@@ -122,29 +148,60 @@ export class InspectModal {
     const sh = stageRect.height || window.innerHeight * 0.8;
     const effW = this.baseWidth * zoomVal;
     const effH = this.baseHeight * zoomVal;
-    const maxPanX = Math.max(0, (effW - sw * 0.35) / 2);
-    const maxPanY = Math.max(0, (effH - sh * 0.35) / 2);
+    const maxPanX = Math.max(sw * 0.42, (effW + sw * 0.45) / 2 - 60);
+    const maxPanY = Math.max(sh * 0.42, (effH + sh * 0.45) / 2 - 60);
     return { maxPanX, maxPanY };
+  }
+
+  syncScaleControls() {
+    if (!this.scaleControlsEl) return;
+    const desktopPxPerMm = this.getDesktopPxPerMm ? this.getDesktopPxPerMm() : null;
+    const available = Number.isFinite(desktopPxPerMm) && desktopPxPerMm > 0;
+    this.scaleControlsEl.hidden = !available;
+    const trueActive = available && this.scaleMode === 'true';
+    if (this.modeTrueBtn) {
+      this.modeTrueBtn.classList.toggle('is-active', trueActive);
+      this.modeTrueBtn.setAttribute('aria-pressed', String(trueActive));
+    }
+    if (this.modeFitBtn) {
+      this.modeFitBtn.classList.toggle('is-active', !trueActive);
+      this.modeFitBtn.setAttribute('aria-pressed', String(!trueActive));
+    }
+  }
+
+  setScaleMode(mode, { preserveView = false } = {}) {
+    this.scaleMode = mode === 'fit' ? 'fit' : 'true';
+    if (!preserveView) {
+      this.targetZoom = 1;
+      this.targetPanX = 0;
+      this.targetPanY = 0;
+      this.targetRotX = 0;
+      this.targetRotY = 0;
+    }
+    this.syncScaleControls();
+    if (this.isOpen && this.currentItem) {
+      this._sizeObjectForStage(this.currentItem);
+      this._applyTransform();
+      this._updateCaption();
+    }
   }
 
   _updateCaption() {
     if (!this.captionEl) return;
     const zoomPct = Math.round(this.targetZoom * 100);
-    if (this.isPressing) {
-      this.captionEl.textContent = '正在转动受光观赏 · 松开后缓缓归位';
+    if (this.isMiddlePressing && this.middleDidRotate) {
+      this.captionEl.textContent = '正在微调受光角度 · 松开滚轮键回正';
       return;
     }
-    if (this.isPanning) {
-      this.captionEl.textContent = '正在平移检视细节 · 按下滚轮复原大小';
+    if (this.isPanning && this.panMoved) {
+      this.captionEl.textContent = '正在拖动展品 · 短按滚轮键复原';
       return;
     }
-    const baseLabel = this.isTrueScale ? '1:1 实物尺寸' : '适配屏显';
+    const baseLabel = this.isTrueScale ? '1:1 实物尺寸' : '适配画面';
     if (Math.abs(this.targetZoom - 1) > 0.015) {
-      this.captionEl.textContent = `${baseLabel} · 当前 ${zoomPct}% · 按下滚轮复原`;
-    } else if (this.isTrueScale) {
-      this.captionEl.textContent = '1:1 实物尺寸 · 滚轮缩放 · 按下滚轮复原 · 按住左键微微转动';
+      this.captionEl.textContent = `${baseLabel} · 当前 ${zoomPct}% · 左键拖动 · 短按滚轮复原 · 按住滚轮微调角度`;
     } else {
-      this.captionEl.textContent = '滚轮缩放 · 按下滚轮复原 · 按住左键微微转动';
+      this.captionEl.textContent = `${baseLabel} · 左键拖动 · 滚轮缩放 · 短按滚轮复原 · 按住滚轮微调角度`;
     }
   }
 
@@ -158,6 +215,7 @@ export class InspectModal {
   }
 
   refreshScale() {
+    this.syncScaleControls();
     if (!this.isOpen || !this.currentItem) return;
     this._sizeObjectForStage(this.currentItem);
     this._applyTransform();
@@ -166,12 +224,21 @@ export class InspectModal {
 
   _bindEvents() {
     this.closeBtn.addEventListener('click', () => this.close());
-    this.scrimEl.addEventListener('click', () => this.close());
+    this.scrimEl.addEventListener('click', () => {
+      if (this.suppressNextScrimClick) return;
+      this.close();
+    });
     this.prevBtn.addEventListener('click', () => this.step(-1));
     this.nextBtn.addEventListener('click', () => this.step(1));
 
+    this.modeTrueBtn?.addEventListener('click', () => this.setScaleMode('true'));
+    this.modeFitBtn?.addEventListener('click', () => this.setScaleMode('fit'));
+    this.calBtn?.addEventListener('click', () => {
+      this.onOpenCalibration?.();
+    });
+
     this._onKeyDown = (e) => {
-      if (!this.isOpen) return;
+      if (!this.isOpen || this.isSubDialogOpen?.()) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         this.close();
@@ -188,9 +255,9 @@ export class InspectModal {
     };
     window.addEventListener('keydown', this._onKeyDown);
 
-    // Wheel zoom (cursor-anchored) — ignores events over #museum-placard so placard still scrolls
+    // Wheel zoom (cursor-anchored) — ignores placard & interactive header controls
     this._onWheel = (e) => {
-      if (!this.isOpen || this._isOverPlacard(e.target)) return;
+      if (!this.isOpen || this.isSubDialogOpen?.() || this._isOverInteractiveChrome(e.target)) return;
       e.preventDefault();
 
       const dy = e.deltaMode === 1 ? e.deltaY * 28 : e.deltaY;
@@ -205,142 +272,170 @@ export class InspectModal {
       const lx = (ox - this.targetPanX) / prevZoom;
       const ly = (oy - this.targetPanY) / prevZoom;
 
-      let nextPanX = ox - lx * nextZoom;
-      let nextPanY = oy - ly * nextZoom;
-
-      const isOversized =
-        this.baseWidth > stageRect.width * 0.98 || this.baseHeight > stageRect.height * 0.98;
-      if (nextZoom <= 1.0 && !isOversized) {
-        const pull = clamp(nextZoom, 0, 1);
-        nextPanX *= pull * 0.35;
-        nextPanY *= pull * 0.35;
-      } else {
-        const { maxPanX, maxPanY } = this._getPanBounds(nextZoom);
-        nextPanX = clamp(nextPanX, -maxPanX, maxPanX);
-        nextPanY = clamp(nextPanY, -maxPanY, maxPanY);
-      }
-
+      const { maxPanX, maxPanY } = this._getPanBounds(nextZoom);
       this.targetZoom = nextZoom;
-      this.targetPanX = nextPanX;
-      this.targetPanY = nextPanY;
+      this.targetPanX = clamp(ox - lx * nextZoom, -maxPanX, maxPanX);
+      this.targetPanY = clamp(oy - ly * nextZoom, -maxPanY, maxPanY);
       this._updateCaption();
     };
     this.modalEl.addEventListener('wheel', this._onWheel, { passive: false });
 
-    // Middle-click (wheel button press) resets zoom, pan, and rotation cleanly back to original size
-    const handleMiddleReset = (e) => {
-      if (!this.isOpen || e.button !== 1 || this._isOverPlacard(e.target)) return;
+    // Prevent browser middle-button autoscroll outside placard/chrome (do not reset on mousedown/auxclick)
+    const suppressMiddleDefault = (e) => {
+      if (!this.isOpen || this.isSubDialogOpen?.() || e.button !== 1 || this._isOverInteractiveChrome(e.target)) {
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
-      this.resetView();
     };
-    this.modalEl.addEventListener('mousedown', handleMiddleReset);
-    this.modalEl.addEventListener('auxclick', handleMiddleReset);
+    this.modalEl.addEventListener('mousedown', suppressMiddleDefault);
+    this.modalEl.addEventListener('auxclick', suppressMiddleDefault);
 
-    // Prevent browser context menu on stage when right-dragging to pan
-    this.modalEl.addEventListener('contextmenu', (e) => {
-      if (this.isOpen && !this._isOverPlacard(e.target)) {
-        e.preventDefault();
-      }
-    });
-
-    // Right-button drag pans zoomed or oversized 1:1 specimens
+    // Unified pointerdown: left-button pans exhibit; middle-button short-click resets or hold/drag tilts 3D angle
     this.modalEl.addEventListener('pointerdown', (e) => {
-      if (!this.isOpen || e.button !== 2 || this._isOverPlacard(e.target)) return;
-      e.preventDefault();
-      this.isPanning = true;
-      this.panPointerId = e.pointerId;
-      this.panLastX = e.clientX;
-      this.panLastY = e.clientY;
-      this.objectEl.classList.add('is-rotating');
-      this._updateCaption();
-      try {
-        this.modalEl.setPointerCapture(e.pointerId);
-      } catch {}
+      if (!this.isOpen || this.isSubDialogOpen?.() || this._isOverInteractiveChrome(e.target)) return;
+
+      if (e.button === 0) {
+        const startedOnObject = Boolean(
+          e.target && typeof e.target.closest === 'function' && e.target.closest('#inspect-3d-object')
+        );
+        this.isPanning = true;
+        this.panPointerId = e.pointerId;
+        this.panStartedOnObject = startedOnObject;
+        this.panStartX = e.clientX;
+        this.panStartY = e.clientY;
+        this.panLastX = e.clientX;
+        this.panLastY = e.clientY;
+        this.panMoved = false;
+        this.panCaptured = false;
+
+        if (startedOnObject) {
+          e.preventDefault();
+          try {
+            this.modalEl.setPointerCapture(e.pointerId);
+            this.panCaptured = true;
+          } catch {}
+        }
+        return;
+      }
+
+      if (e.button === 1) {
+        e.preventDefault();
+        this.isMiddlePressing = true;
+        this.middlePointerId = e.pointerId;
+        this.middleStartX = e.clientX;
+        this.middleStartY = e.clientY;
+        this.middleStartTime = performance.now();
+        this.middleHasDragged = false;
+        this.middleDidRotate = false;
+        this.orbitPhase = 0;
+        try {
+          this.modalEl.setPointerCapture(e.pointerId);
+        } catch {}
+      }
     });
 
     this.modalEl.addEventListener('pointermove', (e) => {
-      if (!this.isPanning || e.pointerId !== this.panPointerId) return;
-      const dx = e.clientX - this.panLastX;
-      const dy = e.clientY - this.panLastY;
-      this.panLastX = e.clientX;
-      this.panLastY = e.clientY;
-      const { maxPanX, maxPanY } = this._getPanBounds(this.targetZoom);
-      const padX = Math.max(maxPanX, 240);
-      const padY = Math.max(maxPanY, 240);
-      this.targetPanX = clamp(this.targetPanX + dx, -padX, padX);
-      this.targetPanY = clamp(this.targetPanY + dy, -padY, padY);
-    });
-
-    const endRightPan = (e) => {
-      if (!this.isPanning) return;
-      if (e && e.pointerId != null && e.pointerId !== this.panPointerId) return;
-      this.isPanning = false;
-      try {
-        if (this.panPointerId != null) {
-          this.modalEl.releasePointerCapture(this.panPointerId);
+      if (this.isPanning && e.pointerId === this.panPointerId) {
+        const dist = Math.hypot(e.clientX - this.panStartX, e.clientY - this.panStartY);
+        if (!this.panMoved && (this.panStartedOnObject || dist > 5)) {
+          if (dist > 5) {
+            this.panMoved = true;
+            if (!this.panCaptured) {
+              try {
+                this.modalEl.setPointerCapture(e.pointerId);
+                this.panCaptured = true;
+              } catch {}
+            }
+            this.objectEl.classList.add('is-panning');
+            this._updateCaption();
+          }
         }
-      } catch {}
-      this.panPointerId = null;
-      this.objectEl.classList.remove('is-rotating');
-      this._updateCaption();
-    };
-    this.modalEl.addEventListener('pointerup', endRightPan);
-    this.modalEl.addEventListener('pointercancel', endRightPan);
-    window.addEventListener('pointerup', endRightPan);
 
-    // Left-button press & drag for subtle 3D light-angle rotation
-    this.objectEl.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !this.isOpen) return;
-      e.preventDefault();
-      this.isPressing = true;
-      this.pointerId = e.pointerId;
-      this.pressStartX = e.clientX;
-      this.pressStartY = e.clientY;
-      this.pressStartTime = performance.now();
-      this.hasDragged = false;
-      this.objectEl.classList.add('is-rotating');
-      this._updateCaption();
-      try {
-        this.objectEl.setPointerCapture(e.pointerId);
-      } catch {}
-    });
+        const dx = e.clientX - this.panLastX;
+        const dy = e.clientY - this.panLastY;
+        this.panLastX = e.clientX;
+        this.panLastY = e.clientY;
 
-    this.objectEl.addEventListener('pointermove', (e) => {
-      if (!this.isPressing || e.pointerId !== this.pointerId) return;
-      const dx = e.clientX - this.pressStartX;
-      const dy = e.clientY - this.pressStartY;
-      if (Math.hypot(dx, dy) > 6) {
-        this.hasDragged = true;
-      }
-      if (this.hasDragged) {
-        this.targetRotY = clamp(dx * 0.24, -32, 32);
-        this.targetRotX = clamp(-dy * 0.19, -24, 24);
-      }
-    });
-
-    const endPress = (e) => {
-      if (!this.isPressing) return;
-      if (e && e.pointerId != null && this.pointerId != null && e.pointerId !== this.pointerId) {
+        if (this.panMoved) {
+          const { maxPanX, maxPanY } = this._getPanBounds(this.targetZoom);
+          this.targetPanX = clamp(this.targetPanX + dx, -maxPanX, maxPanX);
+          this.targetPanY = clamp(this.targetPanY + dy, -maxPanY, maxPanY);
+          this.panX = this.targetPanX;
+          this.panY = this.targetPanY;
+          this._applyTransform();
+        }
         return;
       }
-      this.isPressing = false;
-      try {
-        if (this.pointerId != null) {
-          this.objectEl.releasePointerCapture(this.pointerId);
+
+      if (this.isMiddlePressing && e.pointerId === this.middlePointerId) {
+        const dx = e.clientX - this.middleStartX;
+        const dy = e.clientY - this.middleStartY;
+        if (!this.middleHasDragged && Math.hypot(dx, dy) > 5) {
+          this.middleHasDragged = true;
+          this.middleDidRotate = true;
+          this.objectEl.classList.add('is-rotating');
+          this._updateCaption();
         }
-      } catch {}
-      this.pointerId = null;
-      this.hasDragged = false;
-      this.targetRotX = 0;
-      this.targetRotY = 0;
-      this.objectEl.classList.remove('is-rotating');
-      this._updateCaption();
+        if (this.middleHasDragged) {
+          this.targetRotY = clamp(dx * 0.24, -32, 32);
+          this.targetRotX = clamp(-dy * 0.19, -24, 24);
+        }
+      }
+    });
+
+    const endPointer = (e, wasCancel = false) => {
+      if (this.isPanning && (!e || e.pointerId == null || e.pointerId === this.panPointerId)) {
+        const didMove = this.panMoved;
+        this.isPanning = false;
+        if (this.panCaptured && this.panPointerId != null) {
+          try {
+            this.modalEl.releasePointerCapture(this.panPointerId);
+          } catch {}
+        }
+        this.panPointerId = null;
+        this.panStartedOnObject = false;
+        this.panMoved = false;
+        this.panCaptured = false;
+        this.objectEl.classList.remove('is-panning');
+        this._updateCaption();
+
+        if (didMove) {
+          this.suppressNextScrimClick = true;
+          if (this._suppressTimer) clearTimeout(this._suppressTimer);
+          this._suppressTimer = setTimeout(() => {
+            this.suppressNextScrimClick = false;
+            this._suppressTimer = null;
+          }, 100);
+        }
+      }
+
+      if (this.isMiddlePressing && (!e || e.pointerId == null || e.pointerId === this.middlePointerId)) {
+        const didRotate = this.middleDidRotate;
+        this.isMiddlePressing = false;
+        try {
+          if (this.middlePointerId != null) {
+            this.modalEl.releasePointerCapture(this.middlePointerId);
+          }
+        } catch {}
+        this.middlePointerId = null;
+        this.middleHasDragged = false;
+        this.middleDidRotate = false;
+        this.objectEl.classList.remove('is-rotating');
+        this.targetRotX = 0;
+        this.targetRotY = 0;
+
+        if (!wasCancel && !didRotate) {
+          this.resetView();
+        } else {
+          this._updateCaption();
+        }
+      }
     };
 
-    this.objectEl.addEventListener('pointerup', endPress);
-    this.objectEl.addEventListener('pointercancel', endPress);
-    window.addEventListener('pointerup', endPress);
+    this.modalEl.addEventListener('pointerup', (e) => endPointer(e, false));
+    this.modalEl.addEventListener('pointercancel', (e) => endPointer(e, true));
+    window.addEventListener('pointerup', (e) => endPointer(e, false));
   }
 
   _sizeObjectForStage(item) {
@@ -363,13 +458,13 @@ export class InspectModal {
 
     let width;
     let height;
-    if (Number.isFinite(desktopPxPerMm) && desktopPxPerMm > 0) {
-      // Exact 1:1 physical real-world size on desktop displays
+    if (Number.isFinite(desktopPxPerMm) && desktopPxPerMm > 0 && this.scaleMode === 'true') {
+      // Exact 1:1 physical real-world size inside inspection modal on desktop
       this.isTrueScale = true;
       width = wMm * desktopPxPerMm;
       height = hMm * desktopPxPerMm;
     } else {
-      // Responsive stage fit on mobile/narrow viewports
+      // Responsive stage fit (or explicit "适配画面" mode)
       this.isTrueScale = false;
       const aspect = wMm / hMm;
       const maxW = Math.max(240, Math.min(540, (stageRect.width || 480) * 0.94));
@@ -396,6 +491,7 @@ export class InspectModal {
     this.objectEl.style.width = `${Math.round(width)}px`;
     this.objectEl.style.height = `${Math.round(height)}px`;
     this.objectEl.dataset.trueScale = String(this.isTrueScale);
+    this.objectEl.dataset.scaleMode = this.isTrueScale ? 'true' : 'fit';
 
     // Hide detached floor shadow when an oversized 1:1 sheet exceeds stage bounds
     const isOversized =
@@ -695,16 +791,21 @@ export class InspectModal {
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTime) / 1000));
       this.lastFrameTime = now;
 
-      if (this.isPressing && !this.hasDragged) {
-        const heldMs = now - this.pressStartTime;
-        if (heldMs > 120) {
+      if (this.isMiddlePressing && !this.middleHasDragged) {
+        const heldMs = now - this.middleStartTime;
+        if (heldMs > 220) {
+          if (!this.middleDidRotate) {
+            this.middleDidRotate = true;
+            this.objectEl.classList.add('is-rotating');
+            this._updateCaption();
+          }
           this.orbitPhase += dt * 1.9;
           this.targetRotY = Math.sin(this.orbitPhase) * 18.5;
           this.targetRotX = Math.cos(this.orbitPhase * 0.72) * 10.5;
         }
       }
 
-      const rotRate = this.isPressing ? 12.0 : 6.8;
+      const rotRate = this.isMiddlePressing ? 12.0 : 6.8;
       const rotAlpha = 1 - Math.exp(-rotRate * dt);
       this.rotX += (this.targetRotX - this.rotX) * rotAlpha;
       this.rotY += (this.targetRotY - this.rotY) * rotAlpha;
@@ -714,7 +815,7 @@ export class InspectModal {
       this.panX += (this.targetPanX - this.panX) * viewAlpha;
       this.panY += (this.targetPanY - this.panY) * viewAlpha;
 
-      if (!this.isPressing && Math.abs(this.rotX) < 0.03 && Math.abs(this.rotY) < 0.03) {
+      if (!this.isMiddlePressing && Math.abs(this.rotX) < 0.03 && Math.abs(this.rotY) < 0.03) {
         this.rotX = 0;
         this.rotY = 0;
       }
@@ -749,9 +850,14 @@ export class InspectModal {
     this.targetPanX = 0;
     this.targetPanY = 0;
     this.orbitPhase = 0;
-    this.isPressing = false;
     this.isPanning = false;
-    this.hasDragged = false;
+    this.panStartedOnObject = false;
+    this.panMoved = false;
+    this.panCaptured = false;
+    this.isMiddlePressing = false;
+    this.middleHasDragged = false;
+    this.middleDidRotate = false;
+    this.objectEl.classList.remove('is-panning', 'is-rotating');
 
     this._populatePlacard(item);
     this.modalEl.hidden = false;
@@ -760,6 +866,7 @@ export class InspectModal {
     this.table?.setOriginHidden(item.id);
     if (this.onStateChange) this.onStateChange(true, item);
 
+    this.syncScaleControls();
     this._sizeObjectForStage(item);
     this._buildRimStack(item);
     this._applyTransform();
@@ -808,6 +915,7 @@ export class InspectModal {
     this.targetPanY = 0;
     this.table?.setOriginHidden(found.id);
     this._populatePlacard(found);
+    this.syncScaleControls();
     this._sizeObjectForStage(found);
     this._buildRimStack(found);
     this._applyTransform();
@@ -825,9 +933,14 @@ export class InspectModal {
   close() {
     if (!this.isOpen) return;
     this.isOpen = false;
-    this.isPressing = false;
     this.isPanning = false;
-    this.hasDragged = false;
+    this.panStartedOnObject = false;
+    this.panMoved = false;
+    this.panCaptured = false;
+    this.isMiddlePressing = false;
+    this.middleHasDragged = false;
+    this.middleDidRotate = false;
+    this.objectEl.classList.remove('is-panning', 'is-rotating');
     this.modalEl.classList.remove('is-open');
     this.viewportEl.classList.remove('is-inspecting');
     this.table?.setOriginHidden(null);

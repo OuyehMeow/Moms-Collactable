@@ -400,32 +400,6 @@
   }
 }
 
-/* Discreet desktop 1:1 monitor scale trigger beside collection count */
-.scale-cal-trigger {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  line-height: 1;
-  padding: 4px 8px;
-  border-radius: 3px;
-  color: rgba(224, 202, 161, 0.88);
-  border: 1px solid rgba(214, 194, 158, 0.24);
-  background: rgba(20, 18, 16, 0.55);
-  transition: color 200ms ease, border-color 200ms ease, background 200ms ease;
-}
-
-.scale-cal-trigger:hover {
-  color: var(--ivory);
-  border-color: rgba(214, 194, 158, 0.52);
-  background: rgba(200, 173, 126, 0.14);
-}
-
-.scale-cal-trigger.is-calibrated {
-  color: var(--ivory);
-  border-color: rgba(200, 173, 126, 0.48);
-  background: rgba(200, 173, 126, 0.12);
-}
-
 /* 1:1 Monitor Calibration Popover */
 .scale-cal-popover {
   position: fixed;

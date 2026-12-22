@@ -59,13 +59,12 @@ function createVelvetNapDataUrl() {
 }
 
 export class InfiniteTable {
-  constructor({ layerEl, napEl, hintEl, edgeCues, onSelect, getPxPerMm }) {
+  constructor({ layerEl, napEl, hintEl, edgeCues, onSelect }) {
     this.layerEl = layerEl;
     this.napEl = napEl;
     this.hintEl = hintEl;
     this.edgeCues = edgeCues;
     this.onSelect = onSelect;
-    this.getPxPerMm = typeof getPxPerMm === 'function' ? getPxPerMm : null;
 
     this.items = [];
     this.layout = null;
@@ -361,17 +360,10 @@ export class InfiniteTable {
     }
   }
 
-  refreshScale() {
-    this._rebuild();
-  }
-
   _rebuild() {
     this.lastBuildW = this.viewportW;
     this.lastBuildH = this.viewportH;
-    const overridePxPerMm = this.getPxPerMm ? this.getPxPerMm() : null;
-    this.layout = computeLayout(this.items, this.viewportW, this.viewportH, {
-      pxPerMm: overridePxPerMm,
-    });
+    this.layout = computeLayout(this.items, this.viewportW, this.viewportH);
     this.layerEl.innerHTML = '';
     this.slots = [];
     this.hoveredSlot = null;
@@ -509,7 +501,7 @@ export class InfiniteTable {
 
     // Adaptive max speed scaled smoothly to tabletop dimensions
     const span = Math.max(this.layout.periodX || 0, this.layout.periodY || 0);
-    const maxSpeed = clamp(span * 0.32, 900, 1850);
+    const maxSpeed = clamp(span * 0.42, 850, 1480);
     return { tx: nx * maxSpeed, ty: ny * maxSpeed, nx, ny };
   }
 

@@ -98,6 +98,35 @@
     >
       <div id="inspect-scrim" class="inspect-scrim"></div>
 
+      <div id="inspect-scale-controls" class="inspect-scale-controls" role="group" aria-label="展品显示比例控制" hidden>
+        <div class="inspect-scale-toggle">
+          <button
+            id="inspect-mode-true"
+            class="inspect-scale-btn is-active"
+            type="button"
+            aria-pressed="true"
+          >
+            1:1 实物
+          </button>
+          <button
+            id="inspect-mode-fit"
+            class="inspect-scale-btn"
+            type="button"
+            aria-pressed="false"
+          >
+            适配画面
+          </button>
+        </div>
+        <button
+          id="inspect-cal-btn"
+          class="inspect-cal-btn"
+          type="button"
+          aria-haspopup="dialog"
+        >
+          校准 · 96 DPI
+        </button>
+      </div>
+
       <button
         id="inspect-close-btn"
         class="inspect-close-btn"
@@ -118,7 +147,7 @@
               class="inspect-3d-object"
               tabindex="0"
               role="img"
-              aria-label="按住鼠标左键微微转动观赏"
+              aria-label="按住左键拖动展品，按住滚轮键微调角度，滚轮缩放"
               data-rot-x="0"
               data-rot-y="0"
             >
@@ -134,7 +163,7 @@
             </div>
           </div>
           <p id="inspect-caption" class="inspect-caption">
-            按住左键微微转动观赏 · 可拖拽改变受光角度
+            左键拖动 · 滚轮缩放 · 短按滚轮复原 · 按住滚轮微调角度
           </p>
         </section>
 
